@@ -5,11 +5,15 @@ import { createReadStream, promises as fs } from 'fs';
 import { CHAT_ROLE_AGENT, CHAT_ROLE_SYSTEM, CHAT_ROLE_USER, RESET_CONTEXT_MARKER } from './chat-history';
 import { MENU_PDF_MEDIA, chatMediaMime, chatMediaPath } from './chat-media';
 import {
+  ATTENTION_REQUIRED_MARKER,
   BOT_PAUSED_MARKER,
   BOT_RESUMED_MARKER,
   HANDOVER_MARKERS,
+  getAttentionState,
   getHandoverState,
+  resolveAttention,
   resolveHandover,
+  type AttentionState,
   type HandoverState,
 } from './handover';
 
@@ -44,9 +48,12 @@ export interface ConversationSummary {
   lastMessageAt: Date;
   messageCount: number;
   botPaused: boolean;
+  /** IA pausada sola (cliente insistente/agresivo o reclamo): la cajera debe revisar el chat */
+  needsHumanAttention: boolean;
+  escalationReason: string | null;
 }
 
-export interface ConversationStatus extends HandoverState {
+export interface ConversationStatus extends HandoverState, AttentionState {
   channel: 'META' | 'BAILEYS';
   /** Último mensaje del cliente (ventana de 24 h de Meta) */
   lastCustomerMessageAt: Date | null;
@@ -73,11 +80,14 @@ export class ChatsService {
     }
   }
 
-  /** Conversaciones del restaurante (una por teléfono), de la más reciente a la más antigua */
+  /**
+   * Conversaciones del restaurante (una por teléfono): primero las que requieren atención humana y
+   * luego de la más reciente a la más antigua
+   */
   async listConversations(restaurantId: string): Promise<ConversationSummary[]> {
     // DISTINCT ON: último mensaje / marcador de cada teléfono en una sola consulta (parametrizada).
     // Los marcadores "system" no son mensajes: no cuentan para el snippet ni el total.
-    const [lastMessages, counts, lastMarkers, lastAgentMessages] = await Promise.all([
+    const [lastMessages, counts, lastMarkers, lastAgentMessages, lastAttentions] = await Promise.all([
       this.prisma.$queryRaw<Array<{ customerPhone: string; message: string; role: string; createdAt: Date }>>`
         SELECT DISTINCT ON ("customerPhone") "customerPhone", "message", "role", "createdAt"
         FROM "ChatHistory"
@@ -102,26 +112,40 @@ export class ChatsService {
         WHERE "restaurantId" = ${restaurantId} AND "role" = ${CHAT_ROLE_AGENT}
         ORDER BY "customerPhone", "createdAt" DESC
       `,
+      // Última alerta de atención por teléfono (protocolo anti-tóxico o reclamo)
+      this.prisma.$queryRaw<Array<{ customerPhone: string; message: string; createdAt: Date }>>`
+        SELECT DISTINCT ON ("customerPhone") "customerPhone", "message", "createdAt"
+        FROM "ChatHistory"
+        WHERE "restaurantId" = ${restaurantId} AND "role" = ${CHAT_ROLE_SYSTEM}
+          AND "message" LIKE ${`${ATTENTION_REQUIRED_MARKER}%`}
+        ORDER BY "customerPhone", "createdAt" DESC
+      `,
     ]);
 
     const countByPhone = new Map(counts.map((c) => [c.customerPhone, c._count._all]));
     const markerByPhone = new Map(lastMarkers.map((m) => [m.customerPhone, m]));
     const agentByPhone = new Map(lastAgentMessages.map((a) => [a.customerPhone, a.createdAt]));
+    const attentionByPhone = new Map((lastAttentions ?? []).map((a) => [a.customerPhone, a]));
     const now = new Date();
     return lastMessages
-      .map((row) => ({
-        customerPhone: row.customerPhone,
-        lastMessage: row.message.length > SNIPPET_LENGTH ? `${row.message.slice(0, SNIPPET_LENGTH)}…` : row.message,
-        lastRole: row.role,
-        lastMessageAt: row.createdAt,
-        messageCount: countByPhone.get(row.customerPhone) ?? 0,
-        botPaused: resolveHandover(
-          markerByPhone.get(row.customerPhone) ?? null,
-          agentByPhone.get(row.customerPhone) ?? null,
-          now,
-        ).botPaused,
-      }))
-      .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime());
+      .map((row) => {
+        const marker = markerByPhone.get(row.customerPhone) ?? null;
+        const lastAgentAt = agentByPhone.get(row.customerPhone) ?? null;
+        const handover = resolveHandover(marker, lastAgentAt, now);
+        return {
+          customerPhone: row.customerPhone,
+          lastMessage: row.message.length > SNIPPET_LENGTH ? `${row.message.slice(0, SNIPPET_LENGTH)}…` : row.message,
+          lastRole: row.role,
+          lastMessageAt: row.createdAt,
+          messageCount: countByPhone.get(row.customerPhone) ?? 0,
+          botPaused: handover.botPaused,
+          ...resolveAttention(handover, marker, attentionByPhone.get(row.customerPhone) ?? null, lastAgentAt),
+        };
+      })
+      .sort(
+        (a, b) =>
+          Number(b.needsHumanAttention) - Number(a.needsHumanAttention) || b.lastMessageAt.getTime() - a.lastMessageAt.getTime(),
+      );
   }
 
   /** Historial completo de un teléfono en el restaurante, en orden cronológico */
@@ -159,12 +183,12 @@ export class ChatsService {
     };
   }
 
-  /** Estado de la conversación para la cabecera del chat: bot activo/pausado y canal */
+  /** Estado de la conversación para la cabecera del chat: bot activo/pausado, alerta y canal */
   async getStatus(restaurantId: string, customerPhone: string): Promise<ConversationStatus> {
     this.assertPhone(customerPhone);
     const [{ channel }, handover, lastCustomer] = await Promise.all([
       this.resolveChannel(restaurantId),
-      getHandoverState(this.prisma, restaurantId, customerPhone),
+      getAttentionState(this.prisma, restaurantId, customerPhone),
       this.prisma.chatHistory.findFirst({
         where: { restaurantId, customerPhone, role: CHAT_ROLE_USER },
         orderBy: { createdAt: 'desc' },
@@ -182,7 +206,10 @@ export class ChatsService {
     };
   }
 
-  /** Pausa o reanuda el bot en esta conversación (marcador en el historial) */
+  /**
+   * Pausa o reanuda el bot en esta conversación (marcador en el historial). Reactivar la IA quita
+   * la alerta de atención requerida.
+   */
   async setBotPaused(restaurantId: string, customerPhone: string, botPaused: boolean): Promise<ConversationStatus> {
     this.assertPhone(customerPhone);
     const current = await getHandoverState(this.prisma, restaurantId, customerPhone);
@@ -214,7 +241,8 @@ export class ChatsService {
 
   /**
    * Mensaje manual del equipo al cliente. Pausa el bot (si estaba activo) para que la IA no
-   * interrumpa al humano; el mensaje solo se registra si WhatsApp lo aceptó.
+   * interrumpa al humano; el mensaje solo se registra si WhatsApp lo aceptó. Responder quita la
+   * alerta de atención requerida (el bot sigue pausado).
    */
   async sendManualMessage(restaurantId: string, customerPhone: string, text: string) {
     this.assertPhone(customerPhone);

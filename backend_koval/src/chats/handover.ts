@@ -53,3 +53,67 @@ export async function getHandoverState(
   ]);
   return resolveHandover(lastMarker, lastAgent?.createdAt ?? null, now);
 }
+
+/**
+ * Atención requerida: el bot se pausó solo (protocolo anti-tóxico o reclamo) y una persona debe
+ * revisar el chat. Se guarda como marcador "system" con el motivo: "[SYSTEM_ATTENTION_REQUIRED] <motivo>".
+ * Se limpia sin escribir nada: al responder el equipo, al reactivar la IA o al vencer la pausa.
+ */
+export const ATTENTION_REQUIRED_MARKER = '[SYSTEM_ATTENTION_REQUIRED]';
+
+export const attentionMarker = (reason: string) => `${ATTENTION_REQUIRED_MARKER} ${reason}`.trim();
+
+export const isAttentionMarker = (message: string | null | undefined) => (message ?? '').startsWith(ATTENTION_REQUIRED_MARKER);
+
+export interface AttentionState {
+  needsHumanAttention: boolean;
+  /** Motivo que ve la cajera ("Cliente insistente o conflicto en chat"); null sin alerta */
+  escalationReason: string | null;
+}
+
+/**
+ * La alerta sigue vigente si el bot está pausado por esa misma escalación (la alerta es posterior a
+ * la última pausa) y nadie del equipo escribió después de ella.
+ */
+export function resolveAttention(
+  handover: HandoverState,
+  lastHandoverMarker: { message: string; createdAt: Date } | null,
+  lastAttention: { message: string; createdAt: Date } | null,
+  lastAgentMessageAt: Date | null,
+): AttentionState {
+  const none: AttentionState = { needsHumanAttention: false, escalationReason: null };
+  if (!handover.botPaused || !lastAttention || !lastHandoverMarker) return none;
+  if (lastAttention.createdAt.getTime() < lastHandoverMarker.createdAt.getTime()) return none;
+  if (lastAgentMessageAt && lastAgentMessageAt.getTime() > lastAttention.createdAt.getTime()) return none;
+  return {
+    needsHumanAttention: true,
+    escalationReason: lastAttention.message.slice(ATTENTION_REQUIRED_MARKER.length).trim() || null,
+  };
+}
+
+export async function getAttentionState(
+  prisma: PrismaService,
+  restaurantId: string,
+  customerPhone: string,
+  now: Date = new Date(),
+): Promise<HandoverState & AttentionState> {
+  const [lastMarker, lastAgent, lastAttention] = await Promise.all([
+    prisma.chatHistory.findFirst({
+      where: { restaurantId, customerPhone, role: CHAT_ROLE_SYSTEM, message: { in: HANDOVER_MARKERS } },
+      orderBy: { createdAt: 'desc' },
+      select: { message: true, createdAt: true },
+    }),
+    prisma.chatHistory.findFirst({
+      where: { restaurantId, customerPhone, role: CHAT_ROLE_AGENT },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    }),
+    prisma.chatHistory.findFirst({
+      where: { restaurantId, customerPhone, role: CHAT_ROLE_SYSTEM, message: { startsWith: ATTENTION_REQUIRED_MARKER } },
+      orderBy: { createdAt: 'desc' },
+      select: { message: true, createdAt: true },
+    }),
+  ]);
+  const handover = resolveHandover(lastMarker, lastAgent?.createdAt ?? null, now);
+  return { ...handover, ...resolveAttention(handover, lastMarker, lastAttention, lastAgent?.createdAt ?? null) };
+}

@@ -183,6 +183,18 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   /**
+   * Chat que necesita a una persona (protocolo anti-tóxico o reclamo): la IA ya se pausó sola. Va solo
+   * a la sala del restaurante (dueño/caja, Inbox); la cocina no lo recibe.
+   */
+  emitChatAttention(restaurantId: string, alert: { customerPhone: string; reason: string }) {
+    if (!this.server) return;
+    this.logger.warn(`⚠️ Emitiendo evento [chat_attention_required] a sala restaurant_${restaurantId}`);
+    this.server
+      .to(`restaurant_${restaurantId}`)
+      .emit('chat_attention_required', { restaurantId, ...alert, at: new Date().toISOString() });
+  }
+
+  /**
    * El pedido pasó a otra sede (al definir el domicilio en el Kanban): la cocina de la sede anterior
    * deja de recibir sus eventos, así que se le avisa que lo quite de su pantalla.
    */

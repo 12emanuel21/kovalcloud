@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { RESTAURANT_TIMEZONE } from '@/lib/business-hours';
 import { ChatMediaAttachment, stripMediaLabel, type ChatMediaType } from '@/components/chats/ChatMedia';
 import { formatCustomerPhone } from '@/lib/customer-phone';
+import { ATTENTION_BADGE, ATTENTION_MARKER, CHAT_ATTENTION_EVENT, OPEN_CHAT_EVENT } from '@/lib/chat-attention';
 
 const API_URL = typeof window !== 'undefined' ? '/api' : 'http://koval_backend:4000';
 
@@ -18,7 +19,13 @@ const SYSTEM_LABELS: Record<string, string> = {
   '[SYSTEM_BOT_PAUSED]': '👤 Bot pausado: el equipo atiende este chat',
   '[SYSTEM_BOT_RESUMED]': '🤖 Bot reactivado',
 };
-const systemLabel = (message: string) => SYSTEM_LABELS[message] ?? `⚙️ ${message}`;
+const systemLabel = (message: string) => {
+  if (message.startsWith(ATTENTION_MARKER)) {
+    const reason = message.slice(ATTENTION_MARKER.length).trim();
+    return `⚠️ Atención requerida${reason ? `: ${reason}` : ''} · IA pausada`;
+  }
+  return SYSTEM_LABELS[message] ?? `⚙️ ${message}`;
+};
 
 interface Conversation {
   customerPhone: string;
@@ -28,11 +35,16 @@ interface Conversation {
   messageCount: number;
   /** Handover humano: el bot no responde en esta conversación */
   botPaused?: boolean;
+  /** La IA se pausó sola (cliente insistente/agresivo o reclamo): alguien debe revisar el chat */
+  needsHumanAttention?: boolean;
+  escalationReason?: string | null;
 }
 
 /** GET /restaurants/:id/chats/:phone/status */
 interface ConversationStatus {
   botPaused: boolean;
+  needsHumanAttention: boolean;
+  escalationReason: string | null;
   resumesAt: string | null;
   channel: 'META' | 'BAILEYS';
   lastCustomerMessageAt: string | null;
@@ -107,6 +119,9 @@ export default function ChatsPage() {
   const selectedRef = useRef<string | null>(null);
 
   const chatsUrl = restaurantId ? `${API_URL}/restaurants/${restaurantId}/chats` : null;
+  // Chat que pidió abrir el aviso de "Atención requerida" (?chat=<teléfono>): se abre al cargar la bandeja
+  const pendingChatRef = useRef<string | null>(null);
+  const openConversationRef = useRef<((phone: string) => void) | null>(null);
 
   const fetchJson = useCallback(
     async <T,>(url: string, fallback: string): Promise<T> => {
@@ -127,6 +142,11 @@ export default function ChatsPage() {
           if (!cancelled) {
             setConversations(data);
             setError(null);
+            const pending = pendingChatRef.current;
+            if (pending) {
+              pendingChatRef.current = null;
+              openConversationRef.current?.(pending);
+            }
           }
         })
         .catch((err: unknown) => {
@@ -135,11 +155,25 @@ export default function ChatsPage() {
         .finally(() => {
           if (!cancelled) setListLoading(false);
         });
+    pendingChatRef.current = new URLSearchParams(window.location.search).get('chat');
     load();
     const interval = setInterval(load, POLL_INTERVAL_MS);
+    // Alerta en vivo (WebSocket del panel): la bandeja se actualiza sin esperar el siguiente refresco
+    const onAttention = () => load();
+    const onOpen = (e: Event) => {
+      const phone = (e as CustomEvent<string>).detail;
+      if (phone) {
+        pendingChatRef.current = phone;
+        load();
+      }
+    };
+    window.addEventListener(CHAT_ATTENTION_EVENT, onAttention);
+    window.addEventListener(OPEN_CHAT_EVENT, onOpen);
     return () => {
       cancelled = true;
       clearInterval(interval);
+      window.removeEventListener(CHAT_ATTENTION_EVENT, onAttention);
+      window.removeEventListener(OPEN_CHAT_EVENT, onOpen);
     };
   }, [chatsUrl, token, fetchJson]);
 
@@ -198,6 +232,11 @@ export default function ChatsPage() {
     }
   };
 
+  // Referencia estable para abrir un chat desde los callbacks de la bandeja
+  useEffect(() => {
+    openConversationRef.current = (phone: string) => void openConversation(phone);
+  });
+
   const refreshList = async () => {
     if (!chatsUrl) return;
     try {
@@ -234,6 +273,8 @@ export default function ChatsPage() {
       setMessages(await fetchJson<ChatMessage[]>(`${chatsUrl}/${phone}`, 'No se pudo actualizar el chat'));
       markConversation(phone, {
         botPaused: result.status.botPaused,
+        needsHumanAttention: result.status.needsHumanAttention,
+        escalationReason: result.status.escalationReason,
         lastMessage: result.message.message,
         lastRole: 'agent',
         lastMessageAt: result.message.createdAt,
@@ -261,7 +302,11 @@ export default function ChatsPage() {
       if (selectedRef.current !== phone) return;
       setStatus(next);
       setMessages(await fetchJson<ChatMessage[]>(`${chatsUrl}/${phone}`, 'No se pudo actualizar el chat'));
-      markConversation(phone, { botPaused: next.botPaused });
+      markConversation(phone, {
+        botPaused: next.botPaused,
+        needsHumanAttention: next.needsHumanAttention,
+        escalationReason: next.escalationReason,
+      });
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'No se pudo cambiar el estado del bot');
     } finally {
@@ -318,19 +363,28 @@ export default function ChatsPage() {
             ) : (
               conversations.map((conversation) => {
                 const active = conversation.customerPhone === selectedPhone;
+                const attention = Boolean(conversation.needsHumanAttention);
                 return (
                   <button
                     key={conversation.customerPhone}
                     type="button"
                     onClick={() => openConversation(conversation.customerPhone)}
                     className={`block w-full border-b border-slate-800/60 px-4 py-3.5 text-left transition ${
-                      active ? 'bg-emerald-500/10' : 'hover:bg-slate-800/50'
-                    }`}
+                      attention ? 'border-l-4 border-l-amber-400 ' : ''
+                    }${active ? 'bg-emerald-500/10' : attention ? 'bg-amber-500/10 hover:bg-amber-500/15' : 'hover:bg-slate-800/50'}`}
                   >
+                    {attention && (
+                      <span
+                        className="mb-1 inline-flex max-w-full items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300"
+                        title={conversation.escalationReason ?? undefined}
+                      >
+                        <span className="truncate">{ATTENTION_BADGE}</span>
+                      </span>
+                    )}
                     <div className="flex items-baseline justify-between gap-2">
                       <span className={`flex min-w-0 items-center gap-1.5 truncate text-sm font-semibold ${active ? 'text-emerald-300' : 'text-white'}`}>
                         {formatCustomerPhone(conversation.customerPhone)}
-                        {conversation.botPaused && (
+                        {conversation.botPaused && !attention && (
                           <span
                             className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-amber-300"
                             title="Bot pausado: lo atiende el equipo"
@@ -420,6 +474,21 @@ export default function ChatsPage() {
                   </button>
                 )}
               </div>
+
+              {status?.needsHumanAttention && (
+                <div role="alert" className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+                  <p className="font-bold text-amber-300">
+                    {ATTENTION_BADGE}
+                    {status.escalationReason ? ` · ${status.escalationReason}` : ''}
+                  </p>
+                  <p className="mt-0.5 text-amber-200/80">
+                    El bot no responderá en este chat. Escríbele al cliente o reactiva la IA para quitar la alerta; si prefieres
+                    ignorarlo, la IA sigue pausada
+                    {/* La hora ya termina en "p. m.": sin punto extra */}
+                    {status.resumesAt ? ` hasta ${formatBubbleTime(status.resumesAt)}` : '.'}
+                  </p>
+                </div>
+              )}
 
               <div className="flex-1 space-y-3 overflow-y-auto bg-slate-950/50 px-4 py-5">
                 {chatLoading ? (

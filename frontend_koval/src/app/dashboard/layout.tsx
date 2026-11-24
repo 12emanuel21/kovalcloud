@@ -9,6 +9,7 @@ import Sidebar from '@/components/layout/Sidebar';
 import TopBar from '@/components/layout/TopBar';
 import { SudoProvider } from '@/context/SudoContext';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import { ChatAttentionNotifier } from '@/components/chats/ChatAttentionNotifier';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   // Tema claro/oscuro del panel; .koval-dashboard delimita el modo claro de globals.css
@@ -69,6 +70,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     <SudoProvider>
     <div className="flex h-screen bg-gray-50 text-gray-900 antialiased selection:bg-emerald-500 selection:text-white dark:bg-[#0f172a] dark:text-slate-100">
       <Sidebar mobileOpen={mobileSidebarOpen} onClose={() => setMobileSidebarOpen(false)} />
+      {/* Aviso discreto cuando la IA se pausa sola en un chat (cliente conflictivo o reclamo) */}
+      <ChatAttentionNotifier />
 
       <div className="flex flex-1 flex-col overflow-hidden">
         <TopBar onMenuClick={() => setMobileSidebarOpen(true)} />

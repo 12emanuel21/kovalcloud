@@ -18,7 +18,13 @@ import {
   CHAT_ROLE_USER,
   RESET_CONTEXT_MARKER,
 } from '../chats/chat-history';
-import { BOT_PAUSED_MARKER, getHandoverState } from '../chats/handover';
+import { BOT_PAUSED_MARKER, attentionMarker, getHandoverState } from '../chats/handover';
+import {
+  COMPLAINT_ESCALATION_REASON,
+  TOXIC_CLOSE_REPLY,
+  TOXIC_ESCALATION_REASON,
+  extractPauseAndAlert,
+} from './escalation';
 import { ChatQueue } from './chat-queue';
 import { CustomersService, PRIVACY_NOTICE, withPrivacyNotice } from '../customers/customers.service';
 import { activeBranchesOf, matchBranchByName, resolveOrderBranchId } from '../branches/branch-routing';
@@ -168,6 +174,30 @@ export class MetaWhatsAppService {
   async recordBotMessage(restaurantId: string, customerPhone: string | null | undefined, message: string): Promise<void> {
     if (!customerPhone) return;
     await this.recordChat(restaurantId, customerPhone, [{ role: CHAT_ROLE_MODEL, message }]);
+  }
+
+  /**
+   * Pasa el chat a una persona: envía la respuesta final, pausa la IA en esta conversación, deja la
+   * alerta de atención requerida (con el motivo) y avisa al panel por WebSocket.
+   */
+  private async escalateToHuman(
+    restaurantId: string,
+    customerPhone: string,
+    reply: string,
+    reason: string,
+    channel: { targetPhoneId: string; targetToken: string; isBaileys: boolean },
+  ): Promise<void> {
+    await this.sendTextMessage(channel.targetPhoneId, channel.targetToken, customerPhone, reply, channel.isBaileys);
+    await this.recordChat(restaurantId, customerPhone, [
+      { role: CHAT_ROLE_MODEL, message: reply },
+      { role: CHAT_ROLE_SYSTEM, message: BOT_PAUSED_MARKER },
+      { role: CHAT_ROLE_SYSTEM, message: attentionMarker(reason) },
+    ]);
+    try {
+      this.ordersGateway.emitChatAttention(restaurantId, { customerPhone, reason });
+    } catch (error: any) {
+      this.logger.error(`No se pudo emitir la alerta del chat ${customerPhone}: ${error?.message || error}`);
+    }
   }
 
   /**
@@ -1125,16 +1155,29 @@ export class MetaWhatsAppService {
       // Log de la estructura extraída por IA
       console.log('JSON Extraído por IA:', JSON.stringify(aiResult, null, 2));
 
+      // 5.05. Protocolo anti-tóxico: insultos, amenazas o insistencia extrema fuera de política. La IA
+      //       marca su respuesta con [PAUSE_AND_ALERT]: el cliente solo recibe el cierre institucional
+      //       (nunca el marcador), la IA queda pausada en este chat (no gasta más tokens) y la cajera
+      //       recibe la alerta en el Inbox. No se registra ningún pedido de este mensaje.
+      if (extractPauseAndAlert(aiResult.responseToUser).triggered) {
+        this.logger.warn(`🛑 [${restaurant.name}] Conflicto con [${senderNumber}]: IA pausada y alerta al Inbox`);
+        await this.escalateToHuman(restaurant.id, senderNumber, withNotice(TOXIC_CLOSE_REPLY), TOXIC_ESCALATION_REASON, {
+          targetPhoneId,
+          targetToken,
+          isBaileys,
+        });
+        return;
+      }
+
       // 5.1. Queja o reclamo ("llegó frío", "falta un producto"): el bot se pausa y lo atiende una
-      //      persona desde el Inbox; no se intenta vender ni responder con la IA
+      //      persona desde el Inbox (con la alerta de atención); no se intenta vender ni responder con la IA
       if (aiResult.intent === 'COMPLAINT') {
         this.logger.warn(`🚨 [${restaurant.name}] Reclamo de [${senderNumber}]: bot pausado, pasa a un humano`);
-        const complaintReply = withNotice(COMPLAINT_HANDOVER_REPLY);
-        await this.sendTextMessage(targetPhoneId, targetToken, senderNumber, complaintReply, isBaileys);
-        await this.recordChat(restaurant.id, senderNumber, [
-          { role: CHAT_ROLE_MODEL, message: complaintReply },
-          { role: CHAT_ROLE_SYSTEM, message: BOT_PAUSED_MARKER },
-        ]);
+        await this.escalateToHuman(restaurant.id, senderNumber, withNotice(COMPLAINT_HANDOVER_REPLY), COMPLAINT_ESCALATION_REASON, {
+          targetPhoneId,
+          targetToken,
+          isBaileys,
+        });
         return;
       }
 
