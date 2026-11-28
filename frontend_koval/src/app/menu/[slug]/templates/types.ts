@@ -5,6 +5,8 @@ export interface MenuItem {
   name: string;
   description?: string;
   price: number;
+  /** Precio anterior (oferta): se muestra tachado solo si es mayor que price */
+  compareAtPrice?: number | null;
   imageUrl?: string;
   isAvailable: boolean;
 }

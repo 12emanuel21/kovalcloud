@@ -4,6 +4,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Flame, Minus, Plus, Sparkles } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/app/menu/[slug]/templates/useMenuLogic';
+import { OfferTag } from '@/components/storefront/OfferTag';
 import type { MenuItem } from '@/app/menu/[slug]/templates/types';
 import { DishImage, MenuEmptyState, MobileSearch, filterCategories } from './shared';
 import type { MenuSectionProps } from './types';
@@ -199,9 +200,12 @@ function TabDishCard({
         {item.description && <p className="mt-1 line-clamp-2 text-sm text-sf-muted">{item.description}</p>}
 
         <div className="mt-auto flex items-center justify-between gap-3 pt-4">
-          <p className={`text-lg font-extrabold ${isSoldOut ? 'text-sf-muted line-through' : 'text-sf-primary'}`}>
-            {formatPrice(item.price)}
-          </p>
+          <div className="min-w-0">
+            <OfferTag item={item} className="flex-wrap" />
+            <p className={`text-lg font-extrabold ${isSoldOut ? 'text-sf-muted line-through' : 'text-sf-primary'}`}>
+              {formatPrice(item.price)}
+            </p>
+          </div>
 
           {quantity > 0 && !disabled ? (
             <div className="flex items-center rounded-full border border-sf-primary/40 bg-sf-primary/10" role="group" aria-label={`Cantidad de ${item.name}`}>

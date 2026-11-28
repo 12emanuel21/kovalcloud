@@ -19,6 +19,8 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { ExportOrdersButton } from '@/components/orders/ExportOrdersButton';
 import { orderNumberLabel } from '@/lib/order-number';
+import OrderDetailModal from '@/components/orders/OrderDetailModal';
+import { SalesMetricsPanel } from '@/components/dashboard/SalesMetricsPanel';
 import {
   computeMetrics,
   latestOrders,
@@ -134,6 +136,10 @@ export default function CommandCenterPage() {
   const [orders, setOrders] = useState<DashboardOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  // Detalle del pedido al tocar una fila de "Últimos pedidos"
+  const [detailOrder, setDetailOrder] = useState<DashboardOrder | null>(null);
+  // Sube con cada refresco para que el panel de ventas también se actualice
+  const [metricsRefreshKey, setMetricsRefreshKey] = useState(0);
 
   /** Petición pura (sin estado): la usan el efecto y el botón de actualizar */
   const loadOrders = useCallback(async (): Promise<DashboardOrder[]> => {
@@ -165,7 +171,10 @@ export default function CommandCenterPage() {
         });
 
     run();
-    const interval = setInterval(run, AUTO_REFRESH_MS);
+    const interval = setInterval(() => {
+      run();
+      setMetricsRefreshKey((key) => key + 1);
+    }, AUTO_REFRESH_MS);
     return () => {
       cancelled = true;
       clearInterval(interval);
@@ -174,6 +183,7 @@ export default function CommandCenterPage() {
 
   const handleManualRefresh = async () => {
     setRefreshing(true);
+    setMetricsRefreshKey((key) => key + 1);
     try {
       setOrders(await loadOrders());
       setError(null);
@@ -271,12 +281,15 @@ export default function CommandCenterPage() {
         )}
       </section>
 
+      {/* Ventas del periodo: ticket promedio, promedio diario, más y menos vendidos */}
+      {restaurantId && <SalesMetricsPanel restaurantId={restaurantId} token={token} refreshKey={metricsRefreshKey} />}
+
       {/* Últimos pedidos */}
       <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div>
             <h2 className="text-sm font-semibold text-white">Últimos Pedidos</h2>
-            <p className="text-xs text-slate-500">Los 5 más recientes de todos los canales</p>
+            <p className="text-xs text-slate-500">Los 5 más recientes de todos los canales · toca uno para ver el detalle</p>
           </div>
           <Link
             href="/dashboard/orders"
@@ -319,7 +332,23 @@ export default function CommandCenterPage() {
                     const status = STATUS_STYLES[order.status] ?? STATUS_STYLES.PENDING;
                     const type = order.orderType ? TYPE_LABELS[order.orderType] : null;
                     return (
-                      <tr key={order.id} className="transition-colors hover:bg-slate-900/60">
+                      <tr
+                        key={order.id}
+                        // Toda la fila abre el detalle; un botón o enlace interno no lo dispara
+                        onClick={(e) => {
+                          if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+                          setDetailOrder(order);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setDetailOrder(order);
+                          }
+                        }}
+                        tabIndex={0}
+                        aria-label={`Ver detalle del pedido ${orderNumberLabel(order)} de ${order.customerName}`}
+                        className="cursor-pointer transition-colors hover:bg-slate-800/60 focus-visible:bg-slate-800/60 focus-visible:outline-none"
+                      >
                         <td className="px-5 py-3.5 font-mono text-xs text-slate-400">
                           {orderNumberLabel(order)}
                         </td>
@@ -355,6 +384,8 @@ export default function CommandCenterPage() {
           </div>
         )}
       </section>
+
+      {detailOrder && <OrderDetailModal order={detailOrder} onClose={() => setDetailOrder(null)} />}
 
       {/* Acceso rápido a cocina cuando hay trabajo pendiente */}
       {metrics && metrics.activeOrders > 0 && (

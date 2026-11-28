@@ -34,6 +34,7 @@ import {
   usableFlatDeliveryFee,
 } from './delivery-fee';
 import type { SetDeliveryFeeDto } from './dto/set-delivery-fee.dto';
+import { computeSalesMetrics, metricsRange, resolveMetricsDays, type SalesMetrics } from './sales-metrics';
 
 /**
  * Confirmación inicial por WhatsApp. Con `paymentUrl` adjunta el link de pago (plan B si el cliente
@@ -767,6 +768,32 @@ export class OrdersService {
    * Botones rápidos de domicilio del Kanban: montos sugeridos, tarifa fija (si la hay) y sedes activas
    * para reasignar. Lo usan el dueño y la cocina (sin datos sensibles).
    */
+  /**
+   * Métricas de ventas del dashboard en los últimos 7, 30 o 90 días de jornada: más y menos vendidos,
+   * ticket promedio y promedios diarios. Menos vendidos = productos activos (no borrados y disponibles).
+   */
+  async salesMetrics(user: TenantUser, requestedRestaurantId?: string, daysParam?: string): Promise<SalesMetrics> {
+    const restaurantId = resolveTenantFilter(user, requestedRestaurantId);
+    if (!restaurantId) throw new BadRequestException('Falta el restaurante');
+    const days = resolveMetricsDays(daysParam);
+    const range = metricsRange(days);
+    const [orders, products] = await Promise.all([
+      this.prisma.order.findMany({
+        where: { restaurantId, createdAt: { gte: range.from, lte: range.to }, status: { not: OrderStatus.CANCELLED } },
+        select: {
+          total: true,
+          status: true,
+          items: { select: { menuItemId: true, quantity: true, subtotal: true, menuItem: { select: { name: true } } } },
+        },
+      }),
+      this.prisma.menuItem.findMany({
+        where: { restaurantId, deletedAt: null, isAvailable: true },
+        select: { id: true, name: true },
+      }),
+    ]);
+    return computeSalesMetrics(orders, products, days, range);
+  }
+
   async deliveryFeeOptions(user: TenantUser, requestedRestaurantId?: string) {
     const restaurantId = resolveTenantFilter(user, requestedRestaurantId);
     if (!restaurantId) throw new BadRequestException('Falta el restaurante');

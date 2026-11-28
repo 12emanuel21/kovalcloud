@@ -83,6 +83,8 @@ model Restaurant {
   deliveryFeePresets  Json?
   // Tarifa fija única: si está, cada domicilio la cobra sola (sin confirmar en el Kanban)
   flatDeliveryFee     Int?
+  // Sugerencias del asistente: AUTO (marcados o un acompañamiento compatible), MANUAL (solo marcados), OFF
+  recommendationMode  String    @default("AUTO")
   // Domicilio por distancia (pin GPS): coordenadas del local y tarifa escalonada por km.
   // Sin coordenadas el motor no se usa y aplican las zonas / la tarifa estándar.
   latitude            Float?
@@ -174,6 +176,10 @@ model MenuItem {
   name        String // Ej: "Pizza Pepperoni"
   description String? // Ej: "Queso mozzarella, salsa de tomate y pepperoni americano"
   price       Float // Ej: 35000.0
+  // Oferta: precio anterior que se muestra tachado (solo si es mayor que price)
+  compareAtPrice Float?
+  // Producto o combo que el asistente puede sugerir (Restaurant.recommendationMode MANUAL o AUTO)
+  isRecommended  Boolean @default(false)
   imageUrl    String? // URL de la imagen del plato
   isAvailable Boolean @default(true) // Switch para marcar platos agotados
 

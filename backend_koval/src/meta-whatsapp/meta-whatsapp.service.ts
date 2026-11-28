@@ -29,6 +29,9 @@ import { ChatQueue } from './chat-queue';
 import { CustomersService, PRIVACY_NOTICE, withPrivacyNotice } from '../customers/customers.service';
 import { activeBranchesOf, matchBranchByName, resolveOrderBranchId } from '../branches/branch-routing';
 import { buildBranchQuestion, withBranchList } from './branch-choice';
+import { buildCategoryMenuMessage, findCategoryItems } from './category-menu';
+import { activeCompareAtPrice } from '../menu-items/menu-item-offer';
+import { resolveRecommendationMode } from '../restaurants/recommendation-mode';
 import { activeSessionHistory } from './chat-session';
 import { isHttpUrl, menuLinkReply, menuWebUrl, withMenuLink } from './menu-link';
 import { buildQuickReply, detectQuickIntent, hasPendingConfirmation } from './quick-replies';
@@ -1072,7 +1075,11 @@ export class MetaWhatsAppService {
 
       const menuString = menuItems
         // La categoría permite a la IA distinguir platos principales de bebidas/acompañamientos (upselling)
-        .map((i) => `ID: ${i.id} | Categoría: ${i.category?.name ?? '-'} | Nombre: ${i.name} | Precio: ${i.price}`)
+        .map((i) => {
+          // Oferta vigente: la IA puede mencionarla (el precio que cobra siempre es Precio)
+          const before = activeCompareAtPrice(i);
+          return `ID: ${i.id} | Categoría: ${i.category?.name ?? '-'} | Nombre: ${i.name} | Precio: ${i.price}${before !== null ? ` | Oferta (antes ${before})` : ''}`;
+        })
         .join('\n');
 
       // 4.5. Obtener historial de conversación previo (últimos 20 mensajes desde el último reset)
@@ -1137,6 +1144,16 @@ export class MetaWhatsAppService {
       const aiExtras = {
         ...(multiBranch ? { branches: branches.map(({ name, address }) => ({ name, address })) } : {}),
         ...(customInstructions ? { customInstructions } : {}),
+        // Sugerencias del asistente (Ajustes > Asistente): el modo y los productos marcados disponibles.
+        // La columna siempre tiene valor (AUTO por defecto)
+        ...(restaurant.recommendationMode
+          ? {
+              recommendation: {
+                mode: resolveRecommendationMode(restaurant.recommendationMode),
+                recommended: menuItems.filter((item) => item.isRecommended).map((item) => item.name),
+              },
+            }
+          : {}),
       };
       // Sin sedes ni instrucciones la IA se llama exactamente como antes
       const aiOptions: [] | [typeof aiExtras] = Object.keys(aiExtras).length > 0 ? [aiExtras] : [];
@@ -1359,6 +1376,14 @@ export class MetaWhatsAppService {
       if (!finalResponse?.trim()) finalResponse = AI_FALLBACK_REPLY;
       // La IA preguntó la sede sin mostrar todas con su dirección: se agrega la lista
       if (multiBranch) finalResponse = withBranchList(finalResponse, branches);
+
+      // 6.5. "¿Qué hamburguesas tienen?": listado de esa categoría con precios y ofertas de la BD (la IA
+      //      nunca escribe precios) y el enlace a la carta web al final
+      if (aiResult.menuCategory) {
+        const match = findCategoryItems(menuItems, aiResult.menuCategory);
+        const listing = match ? buildCategoryMenuMessage(match.category, match.items, menuWebUrl(restaurant)) : null;
+        if (listing) finalResponse = `${finalResponse.trim()}\n\n${listing}`.trim();
+      }
 
       // 7. Enviar la respuesta generada por IA al cliente vía Meta Graph API v22.0
       let pdfSent = false;

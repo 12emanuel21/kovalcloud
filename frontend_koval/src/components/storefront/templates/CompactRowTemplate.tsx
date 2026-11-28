@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import { Check, Plus } from 'lucide-react';
 import { formatPrice } from '@/app/menu/[slug]/templates/useMenuLogic';
+import { OfferTag } from '@/components/storefront/OfferTag';
 import type { MenuItem } from '@/app/menu/[slug]/templates/types';
 import { DishImage, MenuEmptyState, MobileSearch, filterCategories } from './shared';
 import type { MenuSectionProps } from './types';
@@ -128,6 +129,7 @@ function DishRow({
           <span className={`text-sm font-bold ${isSoldOut ? 'text-sf-muted line-through' : 'text-sf-primary'}`}>
             {formatPrice(item.price)}
           </span>
+          <OfferTag item={item} />
           {isSoldOut && (
             <span className="rounded-full bg-sf-border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sf-text">
               Agotado

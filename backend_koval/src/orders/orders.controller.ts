@@ -77,7 +77,19 @@ export class OrdersController {
     return orderViewFor(user.role, await this.ordersService.findAll(user, restaurantId, scope));
   }
 
-  // Botones rápidos de domicilio del Kanban (montos sugeridos y sedes). Antes de ':id' para no confundirse.
+  // Métricas de ventas del dashboard (?days=7|30|90). Solo el panel del dueño: la cocina no ve importes.
+  // Antes de ':id' para no confundirse.
+  @UseGuards(JwtAuthGuard)
+  @Get('metrics')
+  salesMetrics(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('restaurantId') restaurantId?: string,
+    @Query('days') days?: string,
+  ) {
+    return this.ordersService.salesMetrics(user, restaurantId, days);
+  }
+
+    // Botones rápidos de domicilio del Kanban (montos sugeridos y sedes). Antes de ':id' para no confundirse.
   @KitchenAccess()
   @UseGuards(JwtAuthGuard)
   @Get('delivery-fee-options')

@@ -32,6 +32,8 @@ export interface RestaurantSettings {
   /** Domicilio manual: montos de los botones rápidos del tablero y tarifa fija única (opcional) */
   deliveryFeePresets?: number[] | null;
   flatDeliveryFee?: number | null;
+  /** Sugerencias del asistente: AUTO (por defecto), MANUAL u OFF */
+  recommendationMode?: 'AUTO' | 'MANUAL' | 'OFF' | string;
   owner?: { id: string; email: string; role: string } | null;
   plan?: { id: string; name: string; price: number } | null;
 }

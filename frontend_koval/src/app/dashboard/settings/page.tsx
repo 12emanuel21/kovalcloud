@@ -10,6 +10,7 @@ import { DriversSection } from './DriversSection';
 import { DeliveryFeePresetsCard, FlatDeliveryFeeCard } from './DeliveryFeeSettingsCards';
 import { BranchesSection } from './BranchesSection';
 import { CustomInstructionsCard } from './CustomInstructionsCard';
+import { RecommendationModeCard } from './RecommendationModeCard';
 import { AddressPaymentsCard, LocalDataCard } from './LocalDataCards';
 import { BusinessHoursCard, EmergencyCloseCard } from './ScheduleCards';
 import { MenuAppearanceCard, MenuLinkCard } from './MenuAppearanceCards';
@@ -131,7 +132,12 @@ function SettingsSection({
         </>
       );
     case 'asistente':
-      return <CustomInstructionsCard />;
+      return (
+        <>
+          <CustomInstructionsCard />
+          <RecommendationModeCard restaurant={restaurant} onSaved={onSaved} />
+        </>
+      );
     case 'pagos':
       return <WompiCard />;
     case 'seguridad':

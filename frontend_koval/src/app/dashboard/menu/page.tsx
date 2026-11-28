@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Camera, ImageIcon, Search, Sparkles, X } from 'lucide-react';
 import MenuImportModal from '@/components/menu/MenuImportModal';
+import { OfferFields, compareAtPriceError } from '@/components/menu/OfferFields';
 import {
   DISH_IMAGE_TYPES,
   DishImageField,
@@ -21,6 +22,10 @@ interface MenuItem {
   name: string;
   description?: string;
   price: number;
+  /** Precio anterior (oferta tachada en la carta) */
+  compareAtPrice?: number | null;
+  /** El asistente de WhatsApp puede sugerirlo */
+  isRecommended?: boolean;
   imageUrl?: string;
   isAvailable?: boolean;
   categoryId: string;
@@ -82,6 +87,8 @@ export default function MenuManagementPage() {
   const [dishName, setDishName] = useState('');
   const [dishDescription, setDishDescription] = useState('');
   const [dishPrice, setDishPrice] = useState<number | ''>('');
+  const [dishCompareAt, setDishCompareAt] = useState<number | ''>('');
+  const [dishRecommended, setDishRecommended] = useState(false);
   const [dishCategoryId, setDishCategoryId] = useState('');
   const [dishImage, setDishImage] = useState<DishImageValue>(EMPTY_DISH_IMAGE);
   const [isSubmittingDish, setIsSubmittingDish] = useState(false);
@@ -92,6 +99,8 @@ export default function MenuManagementPage() {
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editPrice, setEditPrice] = useState<number | ''>('');
+  const [editCompareAt, setEditCompareAt] = useState<number | ''>('');
+  const [editRecommended, setEditRecommended] = useState(false);
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editIsAvailable, setEditIsAvailable] = useState<boolean>(true);
   const [editImage, setEditImage] = useState<DishImageValue>(EMPTY_DISH_IMAGE);
@@ -219,6 +228,11 @@ export default function MenuManagementPage() {
       setDishMsg({ type: 'error', text: 'Debes seleccionar una categoría.' });
       return;
     }
+    const dishOfferError = compareAtPriceError(dishPrice, dishCompareAt);
+    if (dishOfferError) {
+      setDishMsg({ type: 'error', text: dishOfferError });
+      return;
+    }
     const dishImageError = validateDishImage(dishImage);
     if (dishImageError) {
       setDishMsg({ type: 'error', text: dishImageError });
@@ -240,6 +254,8 @@ export default function MenuManagementPage() {
         name: dishName.trim(),
         description: dishDescription.trim() || undefined,
         price: Number(dishPrice),
+        ...(dishCompareAt !== '' ? { compareAtPrice: Number(dishCompareAt) } : {}),
+        isRecommended: dishRecommended,
         categoryId: dishCategoryId,
         restaurantId,
         // "Pegar Enlace": la URL se guarda tal cual, sin pasar por /uploads
@@ -277,6 +293,8 @@ export default function MenuManagementPage() {
       setDishName('');
       setDishDescription('');
       setDishPrice('');
+      setDishCompareAt('');
+      setDishRecommended(false);
       setDishImage(EMPTY_DISH_IMAGE);
 
       await fetchCategories(false);
@@ -388,6 +406,8 @@ export default function MenuManagementPage() {
     setEditName(item.name);
     setEditDescription(item.description || '');
     setEditPrice(item.price);
+    setEditCompareAt(typeof item.compareAtPrice === 'number' ? item.compareAtPrice : '');
+    setEditRecommended(Boolean(item.isRecommended));
     setEditCategoryId(item.categoryId);
     setEditIsAvailable(item.isAvailable ?? true);
     setEditImage(dishImageFrom(item.imageUrl));
@@ -407,6 +427,11 @@ export default function MenuManagementPage() {
       setEditError('Ingresa un precio válido.');
       return;
     }
+    const editOfferError = compareAtPriceError(editPrice, editCompareAt);
+    if (editOfferError) {
+      setEditError(editOfferError);
+      return;
+    }
     const editImageError = validateDishImage(editImage);
     if (editImageError) {
       setEditError(editImageError);
@@ -421,6 +446,9 @@ export default function MenuManagementPage() {
         name: editName.trim(),
         description: editDescription.trim() || undefined,
         price: Number(editPrice),
+        // Vacío quita la oferta
+        compareAtPrice: editCompareAt === '' ? null : Number(editCompareAt),
+        isRecommended: editRecommended,
         categoryId: editCategoryId,
         isAvailable: editIsAvailable,
       };
@@ -533,17 +561,19 @@ export default function MenuManagementPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [onlyRecommended, setOnlyRecommended] = useState(false);
 
   // Si se elimina la categoría seleccionada, el filtro vuelve a "Todas"
   const categoryFilter = categories.some((cat) => cat.id === selectedCategoryFilter) ? selectedCategoryFilter : 'ALL';
   const query = normalizeSearch(searchQuery);
-  const isFiltering = Boolean(query) || statusFilter !== 'ALL' || categoryFilter !== 'ALL';
+  const isFiltering = Boolean(query) || statusFilter !== 'ALL' || categoryFilter !== 'ALL' || onlyRecommended;
 
   const filteredMenu = useMemo(() => {
     const matches = (item: MenuItem) => {
       const available = item.isAvailable !== false;
       if (statusFilter === 'AVAILABLE' && !available) return false;
       if (statusFilter === 'OUT_OF_STOCK' && available) return false;
+      if (onlyRecommended && !item.isRecommended) return false;
       return !query || normalizeSearch(`${item.name} ${item.description ?? ''}`).includes(query);
     };
     return (
@@ -552,9 +582,10 @@ export default function MenuManagementPage() {
         .map((cat) => ({ ...cat, items: (cat.items ?? []).filter(matches), totalItems: cat.items?.length ?? 0, source: cat }))
         // Con búsqueda o estado activos se ocultan las categorías sin coincidencias; sin ellos,
         // las categorías vacías siguen visibles para poder gestionarlas
-        .filter((cat) => (!query && statusFilter === 'ALL') || cat.items.length > 0)
+        .filter((cat) => (!query && statusFilter === 'ALL' && !onlyRecommended) || cat.items.length > 0)
     );
-  }, [categories, categoryFilter, query, statusFilter]);
+  }, [categories, categoryFilter, query, statusFilter, onlyRecommended]);
+  const recommendedCount = categories.reduce((acc, cat) => acc + (cat.items ?? []).filter((item) => item.isRecommended).length, 0);
 
   const visibleDishes = filteredMenu.reduce((acc, cat) => acc + cat.items.length, 0);
   const outOfStockCount = categories.reduce(
@@ -571,6 +602,7 @@ export default function MenuManagementPage() {
     setSearchQuery('');
     setSelectedCategoryFilter('ALL');
     setStatusFilter('ALL');
+    setOnlyRecommended(false);
   };
 
   return (
@@ -930,6 +962,15 @@ export default function MenuManagementPage() {
                   </div>
                 </div>
 
+                <OfferFields
+                  price={dishPrice}
+                  compareAt={dishCompareAt}
+                  onCompareAtChange={setDishCompareAt}
+                  recommended={dishRecommended}
+                  onRecommendedChange={setDishRecommended}
+                  disabled={isSubmittingDish}
+                />
+
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1.5">
                     Descripción (Opcional)
@@ -1037,6 +1078,20 @@ export default function MenuManagementPage() {
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={() => setOnlyRecommended((v) => !v)}
+                  aria-pressed={onlyRecommended}
+                  title="Ver solo los productos que el asistente puede sugerir"
+                  className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                    onlyRecommended
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                      : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                  }`}
+                >
+                  ⭐ Recomendados
+                  <span className="ml-1.5 font-mono opacity-70">{recommendedCount}</span>
+                </button>
               </div>
             </div>
           )}
@@ -1244,6 +1299,14 @@ export default function MenuManagementPage() {
                                   )}
                                   <span>{isAvailable ? 'Disponible' : 'Agotado'}</span>
                                 </button>
+                                {item.isRecommended && (
+                                  <span
+                                    className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-300"
+                                    title="El asistente puede sugerirlo"
+                                  >
+                                    ⭐ Recomendado
+                                  </span>
+                                )}
                               </div>
 
                               {item.description && (
@@ -1255,8 +1318,15 @@ export default function MenuManagementPage() {
                             </div>
 
                             <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-800">
-                              <span className="text-sm font-extrabold text-emerald-400 font-mono">
-                                ${item.price.toLocaleString('es-CO')} COP
+                              <span className="flex flex-col items-end">
+                                {typeof item.compareAtPrice === 'number' && item.compareAtPrice > item.price && (
+                                  <span className="text-[11px] font-mono text-slate-500 line-through">
+                                    ${item.compareAtPrice.toLocaleString('es-CO')}
+                                  </span>
+                                )}
+                                <span className="text-sm font-extrabold text-emerald-400 font-mono">
+                                  ${item.price.toLocaleString('es-CO')} COP
+                                </span>
                               </span>
 
                               <div className="flex items-center gap-1">
@@ -1432,6 +1502,15 @@ export default function MenuManagementPage() {
                   </select>
                 </div>
               </div>
+
+              <OfferFields
+                price={editPrice}
+                compareAt={editCompareAt}
+                onCompareAtChange={setEditCompareAt}
+                recommended={editRecommended}
+                onRecommendedChange={setEditRecommended}
+                disabled={isSubmittingEdit}
+              />
 
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">

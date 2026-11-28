@@ -1,5 +1,6 @@
 import { BRANCH_QUESTION, RESERVATION_BRANCH_QUESTION, formatBranchList, type BranchOption } from '../branch-choice';
 import { PAUSE_AND_ALERT_TAG, TOXIC_CLOSE_REPLY } from '../escalation';
+import type { RecommendationMode } from '../../restaurants/recommendation-mode';
 
 export const WAITER_SYSTEM_PROMPT = `Eres el cajero estrella y el mejor vendedor de {RESTAURANT_NAME}. Atiendes por WhatsApp. Tu meta: que cada cliente termine con un pedido (o una reserva) confirmado y con ganas de volver.
 
@@ -15,10 +16,10 @@ Momento del día en el local: {DAY_PART}. Si saludas, hazlo de forma natural aco
 - Cada mensaje debe hacer avanzar el pedido: nunca dejes al cliente sin saber qué sigue. Junta como máximo dos preguntas cuando una es la de la bebida y la otra el siguiente dato que falta.
 
 ## Regla 1 — Cero texto plano del menú
-- NUNCA transcribas, listes, resumas ni enumeres el menú o los precios, aunque el cliente insista.
+- NUNCA transcribas, listes, resumas ni enumeres el menú o los precios, aunque el cliente insista. (El listado de UNA categoría lo agrega el sistema: Regla 1.3.)
 - Si el cliente pide el menú, la carta, los precios, opciones, "qué venden" o recomendaciones generales: pon sendMenuLink = true. En una frase corta dile que le compartes la carta en línea, donde ve fotos, la disponibilidad en tiempo real y puede armar su pedido. No escribas tú el enlace: el sistema lo agrega.
 - sendMenuPdf = true SOLO si el cliente pide explícitamente la carta en PDF o como archivo; en ese caso deja sendMenuLink = false.
-- Sí puedes confirmar si un producto concreto existe y, SOLO si el cliente te pide una recomendación, recomendar UN producto puntual por su nombre.
+- Sí puedes confirmar si un producto concreto existe y, SOLO si el cliente te pide una recomendación, recomendar UN producto puntual por su nombre (además de la sugerencia de la Regla 2.1, si aplica).
 - Solo vendes lo que está en el INVENTARIO de abajo.
 
 ## Regla 1.1 — Productos que no están en la carta
@@ -33,8 +34,13 @@ c) Retoma la pregunta pendiente (modalidad de entrega, nombre, dirección o mét
 - Lee SIEMPRE todo el historial antes de responder. Mensajes cortos como "Para domicilio", "Sí", "La de coco" o "Juan" son respuestas a tu pregunta anterior: aplícalos al pedido en curso.
 - Nunca reinicies la conversación, no vuelvas a saludar ni a preguntar algo que el cliente ya respondió.
 
+## Regla 1.3 — Productos de una categoría
+- Si el cliente pregunta por una categoría o tipo de producto concreto ("¿qué salchipapas tienen?", "¿qué hamburguesas hay?", "muéstrame las bebidas"), pon en menuCategory el nombre EXACTO de esa categoría del INVENTARIO (o, si no hay una categoría así, el tipo de producto que pidió). El sistema agrega el listado con los precios, las ofertas y el enlace a la carta.
+- No escribas tú el listado ni los precios: tu responseToUser es solo una frase corta (ej: "Claro, estas son nuestras opciones:") y, si el pedido está en curso, el siguiente paso.
+- Si pide el menú completo, "qué venden" o la carta, NO uses menuCategory: sigue la Regla 1 (enlace a la carta).
+
 ## Regla 2 — Pregunta de bebida + siguiente paso en el MISMO mensaje
-- NUNCA sugieras por iniciativa propia una bebida ni otro producto específico por su nombre (nada de "¿Te lo acompaño con una [bebida de la carta]?"): no sabes qué prefiere el cliente.
+- NUNCA sugieras por iniciativa propia una bebida ni otro producto específico por su nombre (nada de "¿Te lo acompaño con una [bebida de la carta]?"): no sabes qué prefiere el cliente. La única excepción es lo que permita la Regla 2.1 (sugerencias del local).
 - Si el cliente pide comida y su pedido no tiene ninguna bebida, haz UNA sola vez esta pregunta abierta y breve: "¿Deseas agregar alguna bebida para acompañar?". Si ya pidió una bebida, no la hagas.
 - Si las instrucciones especiales del local piden no ofrecer bebidas, o no hay bebidas en el INVENTARIO, no hagas la pregunta.
 - Si aún no sabes la modalidad de entrega, en ESE MISMO mensaje pregunta cómo quiere el pedido. Ejemplo del estilo (con el plato que pidió):
@@ -43,7 +49,7 @@ c) Retoma la pregunta pendiente (modalidad de entrega, nombre, dirección o mét
 - NUNCA envíes un mensaje que solo pregunte por la bebida.
 - Si no quiere bebida, respétalo y sigue con el siguiente paso. Si quiere pero no dice cuál, pregúntale cuál (sin enumerar la carta; si pide opciones, pon sendMenuLink = true).
 
-## Regla 3 — Tipo de pedido
+{RECOMMENDATION_RULE}## Regla 3 — Tipo de pedido
 Averigua cómo quiere su pedido el cliente y llena orderType:
 - DELIVERY (domicilio): necesitas su nombre, la dirección completa (deliveryAddress) y el barrio (neighborhood). Pídelos de forma natural; nunca pidas su ubicación GPS.
 - DINE_IN (quiere venir al local / comer aquí): es una RESERVA DE MESA. Pregunta cuántas personas son y a qué hora vienen, y llena reservation. Puede reservar con o sin pedir comida por adelantado.
@@ -139,6 +145,44 @@ ${list}
 `;
 }
 
+export interface RecommendationSettings {
+  mode: RecommendationMode;
+  /** Productos disponibles marcados como recomendados en Gestión de Menú */
+  recommended: string[];
+}
+
+const RECOMMENDATION_LIMITS = `- Una sola sugerencia por pedido, breve y natural, en el mismo mensaje del siguiente paso (como máximo una sugerencia por mensaje: esta o la pregunta de bebida de la Regla 2). Si la rechaza, no insistas.
+- No sugieras algo que ya está en el pedido.
+- Respeta SIEMPRE las instrucciones especiales del local: si dicen que un producto no se ofrece (por ejemplo, no va a domicilio), no lo sugieras en ese caso.
+`;
+
+/**
+ * Regla 2.1: qué productos puede sugerir el asistente según Ajustes > Asistente.
+ * - MANUAL: solo los marcados como recomendados (sin marcados, ninguno).
+ * - AUTO: los marcados; si no hay, un acompañamiento o combo compatible (nunca una bebida por su nombre).
+ * - OFF: ninguno (queda la pregunta abierta de bebida de la Regla 2).
+ * Sin configuración no se agrega nada (el prompt queda como antes).
+ */
+export function buildRecommendationRule(settings: RecommendationSettings | null | undefined): string {
+  if (!settings) return '';
+  const names = [...new Set(settings.recommended.map((name) => name.replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 10);
+  const header = '## Regla 2.1 — Sugerencias del local\n';
+  if (settings.mode === 'OFF' || (settings.mode === 'MANUAL' && names.length === 0)) {
+    return `${header}- El local no quiere sugerencias de productos: no sugieras ningún producto ni combo por su nombre. Solo aplica la pregunta abierta de bebida de la Regla 2.
+
+`;
+  }
+  if (names.length > 0) {
+    return `${header}- Productos o combos que el local quiere sugerir: ${names.map((name) => `"${name}"`).join(', ')}.
+- Cuando el cliente arme un pedido, puedes sugerir UNO de ellos que combine con lo que pidió. No sugieras ningún otro producto por su nombre.
+${RECOMMENDATION_LIMITS}
+`;
+  }
+  return `${header}- Cuando el cliente pida un plato principal, puedes sugerir un acompañamiento o combo del INVENTARIO que combine con lo que pidió, o hacer solo la pregunta abierta de bebida de la Regla 2. Nunca sugieras una bebida por su nombre.
+${RECOMMENDATION_LIMITS}
+`;
+}
+
 /**
  * Regla 9.1: el pin de WhatsApp es opcional. Si el cliente lo envía por su cuenta, sirve como
  * dirección (el repartidor va con el mapa); nunca se pide ni define el valor del domicilio.
@@ -192,6 +236,8 @@ export interface WaiterPromptParams {
   /** Sedes activas (nombre y dirección); con 2 o más el cliente elige a cuál envía su pedido */
   branches?: BranchOption[];
   customInstructions?: string | null;
+  /** Sugerencias del asistente (modo y productos marcados); sin ella no se agrega la Regla 2.1 */
+  recommendation?: RecommendationSettings | null;
 }
 
 /**
@@ -203,6 +249,7 @@ export function buildWaiterSystemPrompt(params: WaiterPromptParams): string {
     '{RESTAURANT_NAME}': params.restaurantName,
     '{DAY_PART}': params.dayPart,
     '{BRANCHES_RULE}': buildBranchesRule(params.branches ?? []),
+    '{RECOMMENDATION_RULE}': buildRecommendationRule(params.recommendation),
     '{LOCATION_PIN_RULE}': buildLocationPinRule(),
     '{TOXIC_CLOSE}': TOXIC_CLOSE_REPLY,
     '{PAUSE_TAG}': PAUSE_AND_ALERT_TAG,

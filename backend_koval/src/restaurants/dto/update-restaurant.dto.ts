@@ -19,6 +19,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { MAX_DELIVERY_FEE, MAX_DELIVERY_FEE_PRESETS } from '../../orders/delivery-fee';
+import { RECOMMENDATION_MODES, type RecommendationMode } from '../recommendation-mode';
 import {
   HEX_COLOR_PATTERN,
   MENU_COLOR_MODES,
@@ -95,6 +96,11 @@ export class UpdateRestaurantDto extends PartialType(CreateRestaurantDto) {
     message: `Las instrucciones pueden tener máximo ${CUSTOM_INSTRUCTIONS_MAX_LENGTH} caracteres`,
   })
   customInstructions?: string | null;
+
+  // Sugerencias de productos del asistente: AUTO (por defecto), MANUAL (solo los marcados) u OFF
+  @IsOptional()
+  @IsIn(RECOMMENDATION_MODES, { message: 'El modo de recomendaciones debe ser AUTO, MANUAL u OFF' })
+  recommendationMode?: RecommendationMode;
 
   // Domicilio por distancia: coordenadas del local (null las quita y se apaga el cálculo por distancia)
   @IsOptional()

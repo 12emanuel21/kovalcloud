@@ -20,8 +20,13 @@ export class MenuItemsController {
 
   // Público: menú del cliente (requiere ?restaurantId= o ?slug=)
   @Get()
-  findAll(@Query('restaurantId') restaurantId?: string, @Query('slug') slug?: string) {
-    return this.menuItemsService.findAll({ restaurantId, slug });
+  findAll(
+    @Query('restaurantId') restaurantId?: string,
+    @Query('slug') slug?: string,
+    // ?recommended=true: solo los marcados para el asistente
+    @Query('recommended') recommended?: string,
+  ) {
+    return this.menuItemsService.findAll({ restaurantId, slug, recommended: recommended === 'true' });
   }
 
   @Get(':id')

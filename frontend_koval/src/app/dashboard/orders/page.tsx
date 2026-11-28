@@ -13,6 +13,7 @@ import DeliveryFeeActions, {
 } from '@/components/orders/DeliveryFeeActions';
 import DispatchModal from '@/components/orders/DispatchModal';
 import PaymentProofModal from '@/components/orders/PaymentProofModal';
+import OrderDetailModal from '@/components/orders/OrderDetailModal';
 import { formatCustomerPhone, isLidContact, waPhone } from '@/lib/customer-phone';
 import { orderNumberLabel } from '@/lib/order-number';
 import { branchNameOf, hasMultipleBranches, useBranches } from '../settings/useBranches';
@@ -180,6 +181,8 @@ export default function OrdersPage() {
   const [proofOrderId, setProofOrderId] = useState<string | null>(null);
   // Domicilio listo: el mismo modal del KDS para elegir repartidor
   const [dispatchOrder, setDispatchOrder] = useState<Order | null>(null);
+  // Detalle completo al tocar una tarjeta (se busca en vivo: refleja los cambios del WebSocket)
+  const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   // Multisede: filtro por sede ('' = todas). Sin sedes no se muestra nada nuevo
   const { branches } = useBranches();
@@ -492,13 +495,27 @@ export default function OrdersPage() {
     return (
       <div
         key={order.id}
-        className="bg-slate-800 rounded-lg p-4 shadow-lg border border-slate-700 mb-4 flex flex-col gap-3 transition-all hover:border-slate-600"
+        // Toda la tarjeta abre el detalle; los botones, enlaces y campos internos (estado, domicilio,
+        // WhatsApp...) hacen lo suyo sin abrirlo
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return;
+          setDetailOrderId(order.id);
+        }}
+        className="bg-slate-800 rounded-lg p-4 shadow-lg border border-slate-700 mb-4 flex flex-col gap-3 transition-all cursor-pointer hover:border-emerald-500/50 hover:bg-slate-800/80"
       >
         {/* Cabecera del Ticket: el cliente es lo más visible; el ID queda como referencia discreta */}
         <div className="flex items-start justify-between gap-2 border-b border-slate-700/70 pb-2.5">
           <div className="min-w-0">
             <h3 className="text-lg font-black leading-tight text-white truncate" title={order.customerName}>
-              {order.customerName || 'Cliente'}
+              {/* Botón accesible (teclado/lector de pantalla) para el mismo detalle */}
+              <button
+                type="button"
+                onClick={() => setDetailOrderId(order.id)}
+                aria-label={`Ver detalle del pedido ${turn} de ${order.customerName || 'Cliente'}`}
+                className="max-w-full truncate text-left hover:underline focus-visible:underline focus-visible:outline-none"
+              >
+                {order.customerName || 'Cliente'}
+              </button>
             </h3>
             <div className="mt-1 flex items-center gap-2">
               {isWhatsApp ? (
@@ -935,6 +952,17 @@ export default function OrdersPage() {
               setOrders((prev) => prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o)));
               setProofOrderId(null);
             }}
+          />
+        ) : null;
+      })()}
+
+      {(() => {
+        const detail = detailOrderId ? orders.find((o) => o.id === detailOrderId) : null;
+        return detail ? (
+          <OrderDetailModal
+            order={detail}
+            branchName={detail.branchId ? (feeOptions.branches.find((b) => b.id === detail.branchId)?.name ?? branchNameOf(branches, detail.branchId, '')) || null : null}
+            onClose={() => setDetailOrderId(null)}
           />
         ) : null;
       })()}

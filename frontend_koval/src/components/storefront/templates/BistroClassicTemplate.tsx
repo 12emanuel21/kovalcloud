@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { formatPrice } from '@/app/menu/[slug]/templates/useMenuLogic';
+import { OfferTag } from '@/components/storefront/OfferTag';
 import type { MenuItem } from '@/app/menu/[slug]/templates/types';
 import { DishImage, MenuEmptyState, MobileSearch, filterCategories } from './shared';
 import type { MenuSectionProps } from './types';
@@ -159,6 +160,9 @@ function BistroDish({
             {formatPrice(item.price)}
           </span>
         </div>
+        <div className="flex justify-end">
+          <OfferTag item={item} className="mt-0.5" />
+        </div>
         {item.description && <p className="mt-1 text-xs italic leading-relaxed text-sf-muted sm:text-sm">{item.description}</p>}
         {(isSoldOut || quantity > 0) && (
           <p className="mt-1.5 text-[11px] font-semibold uppercase tracking-wider">
@@ -245,7 +249,10 @@ function PhotoPreview({
         <figcaption className="space-y-2 p-5">
           <div className="flex items-baseline justify-between gap-4">
             <p className="font-sf-serif text-xl font-semibold text-sf-text">{item.name}</p>
-            <p className="shrink-0 font-sf-serif text-lg font-semibold text-sf-primary">{formatPrice(item.price)}</p>
+            <div className="shrink-0 text-right">
+              <OfferTag item={item} />
+              <p className="font-sf-serif text-lg font-semibold text-sf-primary">{formatPrice(item.price)}</p>
+            </div>
           </div>
           {item.description && <p className="text-sm italic leading-relaxed text-sf-muted">{item.description}</p>}
           <div className="flex justify-end pt-2">

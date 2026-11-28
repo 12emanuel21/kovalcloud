@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { generateObject, generateText, ModelMessage } from 'ai';
 import { google } from '@ai-sdk/google';
 import { z } from 'zod';
-import { buildWaiterSystemPrompt, sanitizeCustomInstructions } from '../meta-whatsapp/prompts/waiter.prompt';
+import { buildWaiterSystemPrompt, sanitizeCustomInstructions, type RecommendationSettings } from '../meta-whatsapp/prompts/waiter.prompt';
 import type { BranchOption } from '../meta-whatsapp/branch-choice';
 import { RESTAURANT_TIMEZONE } from '../restaurants/business-hours';
 import { isOverloadError, resolveModelChain, resolveTimeoutMs, runWithModelFallback } from './model-fallback';
@@ -89,6 +89,12 @@ const OrderIntentSchema = z.object({
     .optional()
     .default(false)
     .describe('True si el cliente pide el menú, la carta, precios, opciones o qué venden (se envía la carta web en vivo)'),
+  menuCategory: z
+    .string()
+    .optional()
+    .describe(
+      'Solo si el cliente pregunta por una categoría o tipo de producto concreto ("¿qué hamburguesas hay?"): nombre EXACTO de la categoría del INVENTARIO. El sistema agrega el listado con precios',
+    ),
   sendMenuPdf: z
     .boolean()
     .optional()
@@ -182,7 +188,7 @@ export class AiService {
      * branches: sedes activas con su dirección (con 2 o más, el cliente elige a cuál envía su pedido).
      * customInstructions: reglas del negocio escritas por el dueño (van al final del prompt).
      */
-    options: { branches?: BranchOption[]; customInstructions?: string | null } = {},
+    options: { branches?: BranchOption[]; customInstructions?: string | null; recommendation?: RecommendationSettings | null } = {},
   ): Promise<OrderIntent> {
     this.logger.log('Parsing order intent for message: ' + userMessage);
 
@@ -203,6 +209,7 @@ export class AiService {
         menu: menuContext,
         branches: options.branches,
         customInstructions: options.customInstructions,
+        recommendation: options.recommendation,
       }),
       messages: [
         ...historyMessages,

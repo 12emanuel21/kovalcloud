@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, LayoutGrid, Plus } from 'lucide-react';
 import { formatPrice } from '@/app/menu/[slug]/templates/useMenuLogic';
+import { OfferTag } from '@/components/storefront/OfferTag';
 import { getCategoryIcon } from '@/app/menu/[slug]/templates/categoryIcons';
 import type { MenuPalette } from '@/app/menu/[slug]/templates/palettes';
 import type { Category, MenuItem } from '@/app/menu/[slug]/templates/types';
@@ -258,11 +259,14 @@ function ProductCard({
         {item.description && <p className={`mt-1 line-clamp-2 text-sm ${palette.muted}`}>{item.description}</p>}
 
         <div className="mt-auto flex items-center justify-between gap-2 pt-3 sm:gap-3 sm:pt-4">
-          <p
-            className={`whitespace-nowrap font-display text-base font-black sm:text-lg ${isSoldOut ? `line-through ${palette.muted}` : palette.heading}`}
-          >
-            {formatPrice(item.price)}
-          </p>
+          <div className="min-w-0">
+            <OfferTag item={item} className="flex-wrap" />
+            <p
+              className={`whitespace-nowrap font-display text-base font-black sm:text-lg ${isSoldOut ? `line-through ${palette.muted}` : palette.heading}`}
+            >
+              {formatPrice(item.price)}
+            </p>
+          </div>
           <button
             type="button"
             onClick={onAdd}

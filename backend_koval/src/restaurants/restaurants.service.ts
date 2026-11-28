@@ -361,6 +361,7 @@ export class RestaurantsService {
           updateRestaurantDto.flatDeliveryFee === undefined ? undefined : usableFlatDeliveryFee(updateRestaurantDto.flatDeliveryFee),
         // Instrucciones especiales: undefined = no se toca; "" o null = se borran
         customInstructions: cleanCustomInstructions(updateRestaurantDto.customInstructions),
+        recommendationMode: updateRestaurantDto.recommendationMode,
         // Domicilio por distancia: undefined = no se toca; coordenadas null = se apaga el motor
         latitude: updateRestaurantDto.latitude,
         longitude: updateRestaurantDto.longitude,

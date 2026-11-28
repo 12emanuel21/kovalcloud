@@ -13,7 +13,18 @@ export interface DashboardOrder {
   channel?: string | null;
   tableNumber?: string | null;
   createdAt: string;
-  items: { quantity: number; menuItem?: { name: string } | null }[];
+  items: { id?: string; quantity: number; subtotal?: number | null; menuItem?: { name: string } | null }[];
+  // Detalle (modal al tocar la fila): el backend ya los envía en GET /orders
+  deliveryAddress?: string | null;
+  neighborhood?: string | null;
+  notes?: string | null;
+  subtotal?: number | null;
+  deliveryFee?: number | null;
+  deliveryFeePending?: boolean | null;
+  paymentMethod?: string | null;
+  paymentStatus?: string | null;
+  driverName?: string | null;
+  branch?: { name: string } | null;
 }
 
 export interface DashboardMetrics {
