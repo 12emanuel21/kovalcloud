@@ -1,4 +1,4 @@
-import { AI_MODEL_PRICING } from '../ai/ai-pricing';
+import { AI_MODEL_PRICING, metaMarketingMessageUsd } from '../ai/ai-pricing';
 
 /** Suma de AiUsageLog por restaurante (groupBy) */
 export interface UsageGroup {
@@ -46,6 +46,8 @@ export interface AiUsageReport {
   /** Consumo sin restaurante (p. ej. llamadas fuera de un chat) */
   unattributed: UsageTotals;
   pricing: typeof AI_MODEL_PRICING;
+  /** USD por mensaje de marketing con la API oficial de Meta (calculadora; Baileys = $0) */
+  metaMarketingMessageUsd: number;
 }
 
 const round = (value: number, decimals: number) => Math.round(value * 10 ** decimals) / 10 ** decimals;
@@ -78,6 +80,8 @@ export function buildAiUsageReport(input: {
   now: Date;
   monthStart: Date;
   usdCopRate: number;
+  /** Tarifa de Meta por mensaje de marketing; por defecto la de META_MARKETING_MESSAGE_USD */
+  metaMarketingMessageUsd?: number;
   restaurants: Array<{ id: string; name: string; slug: string; estimatedDailyOrders: number | null; declaredTableCount: number | null }>;
   month: UsageGroup[];
   last30: UsageGroup[];
@@ -134,5 +138,6 @@ export function buildAiUsageReport(input: {
     platformAvgCostPerOrderUsd: platformAvg === null ? null : round(platformAvg, 6),
     unattributed: toTotals(last30.get(null), rate),
     pricing: AI_MODEL_PRICING,
+    metaMarketingMessageUsd: input.metaMarketingMessageUsd ?? metaMarketingMessageUsd(),
   };
 }

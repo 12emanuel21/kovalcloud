@@ -44,7 +44,7 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps) {
               K
             </span>
             <span className="text-lg font-black tracking-tight text-gray-900 dark:text-white">
-              Koval<span className="text-emerald-600 dark:text-emerald-400">Cloud</span>
+              Kobe<span className="text-emerald-600 dark:text-emerald-400">POS</span>
             </span>
           </Link>
           <button

@@ -59,7 +59,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               K
             </span>
             <span className="text-lg font-black tracking-tight text-white">
-              Koval<span className="text-violet-400">Cloud</span>
+              Kobe<span className="text-violet-400">POS</span>
             </span>
             <span className="hidden items-center gap-1 rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-300 sm:inline-flex">
               <ShieldCheck className="h-3.5 w-3.5" />

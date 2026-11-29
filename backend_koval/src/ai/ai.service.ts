@@ -8,6 +8,7 @@ import {
   sanitizeCustomInstructions,
   type RecommendationSettings,
   type ReservationSettings,
+  type PromotionSettings,
 } from '../meta-whatsapp/prompts/waiter.prompt';
 import type { BranchOption } from '../meta-whatsapp/branch-choice';
 import { RESTAURANT_TIMEZONE } from '../restaurants/business-hours';
@@ -213,6 +214,7 @@ export class AiService {
       customInstructions?: string | null;
       recommendation?: RecommendationSettings | null;
       reservations?: ReservationSettings | null;
+      promotions?: PromotionSettings[] | null;
     } = {},
   ): Promise<OrderIntent> {
     this.logger.log('Parsing order intent for message: ' + userMessage);
@@ -236,6 +238,7 @@ export class AiService {
         customInstructions: options.customInstructions,
         recommendation: options.recommendation,
         reservations: options.reservations,
+        promotions: options.promotions,
       }),
       messages: [
         ...historyMessages,

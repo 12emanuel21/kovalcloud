@@ -158,7 +158,7 @@ export function renderReceiptPdf(receipt: Receipt): Buffer {
     Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`, 'latin1'), Buffer.from(content), Buffer.from('\nendstream', 'latin1')]),
     Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>', 'latin1'),
     Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>', 'latin1'),
-    Buffer.from(`<< /Title (${String.fromCharCode(...winAnsiBytes(`Comprobante ${receipt.number}`))}) /Producer (KovalCloud) >>`, 'latin1'),
+    Buffer.from(`<< /Title (${String.fromCharCode(...winAnsiBytes(`Comprobante ${receipt.number}`))}) /Producer (KobePOS) >>`, 'latin1'),
   ];
 
   const parts: Buffer[] = [Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', 'latin1')];

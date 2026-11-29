@@ -40,6 +40,8 @@ interface AiUsageReport {
   totals: { month: UsageTotals; last30Days: UsageTotals; orders30Days: number };
   platformAvgCostPerOrderUsd: number | null;
   unattributed: UsageTotals;
+  /** USD por mensaje de marketing con la API oficial de Meta (Baileys = $0) */
+  metaMarketingMessageUsd?: number;
 }
 
 const usd = (value: number) => `US$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: value < 1 ? 4 : 2 })}`;
@@ -50,6 +52,8 @@ const tokens = (value: number) => (value >= 1_000_000 ? `${(value / 1_000_000).t
 
 /** Respaldo para la calculadora sin datos reales: ~3 llamadas por pedido de ~3.000 tokens con gemini-2.5-flash */
 const FALLBACK_COST_PER_ORDER_USD = 0.004;
+/** Respaldo de la tarifa de Meta por mensaje de marketing a Colombia si el backend no la envía */
+const FALLBACK_META_MARKETING_USD = 0.0125;
 
 async function apiErrorMessage(res: Response, fallback: string): Promise<string> {
   const data = await res.json().catch(() => ({}));
@@ -66,6 +70,10 @@ export default function AiUsagePage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [dailyOrders, setDailyOrders] = useState(30);
   const [costPerOrder, setCostPerOrder] = useState<string>('');
+  // Campañas: con Baileys (WhatsApp Web) los envíos no cuestan; con la API oficial de Meta, por mensaje
+  const [usesMetaApi, setUsesMetaApi] = useState(false);
+  const [campaignMessages, setCampaignMessages] = useState(1000);
+  const [metaPrice, setMetaPrice] = useState<string>('');
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -126,6 +134,10 @@ export default function AiUsagePage() {
   const baseCost = report?.platformAvgCostPerOrderUsd ?? FALLBACK_COST_PER_ORDER_USD;
   const perOrder = costPerOrder.trim() === '' ? baseCost : Number(costPerOrder) || 0;
   const simulated = useMemo(() => perOrder * Math.max(0, dailyOrders) * 30, [perOrder, dailyOrders]);
+  const baseMetaPrice = report?.metaMarketingMessageUsd ?? FALLBACK_META_MARKETING_USD;
+  const perMessage = metaPrice.trim() === '' ? baseMetaPrice : Math.max(0, Number(metaPrice) || 0);
+  const campaignsUsd = usesMetaApi ? perMessage * Math.max(0, campaignMessages) : 0;
+  const totalUsd = simulated + campaignsUsd;
 
   const inputClass = 'h-10 w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 text-center text-sm text-white outline-none focus:border-emerald-500';
 
@@ -281,9 +293,68 @@ export default function AiUsagePage() {
           <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5" aria-live="polite">
             <p className="text-xs text-emerald-200/80">Costo mensual estimado (30 días)</p>
             <p className="text-lg font-bold text-emerald-300">
-              {cop(simulated * rate)} <span className="text-sm font-medium text-emerald-200/80">· {usd(simulated)}</span>
+              {cop(totalUsd * rate)} <span className="text-sm font-medium text-emerald-200/80">· {usd(totalUsd)}</span>
             </p>
+            {usesMetaApi && (
+              <p className="text-[11px] text-emerald-200/70">
+                IA {cop(simulated * rate)} + campañas Meta {cop(campaignsUsd * rate)}
+              </p>
+            )}
           </div>
+        </div>
+
+        <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-white">Usa API Oficial de Meta (campañas)</p>
+              <p className="text-xs text-slate-400">
+                {usesMetaApi
+                  ? 'Meta cobra cada mensaje de marketing enviado (campañas, promociones masivas).'
+                  : 'Baileys / $0: con WhatsApp Web los mensajes no tienen costo por envío.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={usesMetaApi}
+              aria-label="Usa API Oficial de Meta (campañas)"
+              onClick={() => setUsesMetaApi((v) => !v)}
+              className={`relative inline-flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full border transition ${
+                usesMetaApi ? 'border-emerald-400 bg-emerald-500' : 'border-slate-600 bg-slate-700'
+              }`}
+            >
+              <span className={`inline-block h-6 w-6 rounded-full bg-white shadow transition-transform ${usesMetaApi ? 'translate-x-7' : 'translate-x-1'}`} />
+            </button>
+          </div>
+          {usesMetaApi && (
+            <div className="mt-4 grid gap-4 sm:grid-cols-3 sm:items-end">
+              <label className="block">
+                <span className="mb-1 block text-xs text-slate-400">Mensajes de marketing al mes</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={campaignMessages}
+                  onChange={(e) => setCampaignMessages(Math.max(0, Number(e.target.value) || 0))}
+                  className="h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white outline-none focus:border-emerald-500"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs text-slate-400">Tarifa Meta por mensaje (USD)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.0001"
+                  value={metaPrice}
+                  onChange={(e) => setMetaPrice(e.target.value)}
+                  placeholder={baseMetaPrice.toFixed(4)}
+                  className="h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white outline-none focus:border-emerald-500"
+                />
+              </label>
+              <p className="text-xs text-slate-500">
+                Campañas: {cop(campaignsUsd * rate)} · {usd(campaignsUsd)} al mes. Tarifa de referencia para Colombia; verifícala en la tabla vigente de Meta.
+              </p>
+            </div>
+          )}
         </div>
         <p className="mt-3 text-xs text-slate-500">
           {report?.platformAvgCostPerOrderUsd !== null && report?.platformAvgCostPerOrderUsd !== undefined

@@ -159,7 +159,7 @@ export async function connectToWhatsApp(restaurantId: string): Promise<Session> 
     auth: state,
     logger: pino({ level: 'silent' }),
     printQRInTerminal: false,
-    browser: ['Koval Cloud', 'Chrome', '1.0.0'],
+    browser: ['KobePOS', 'Chrome', '1.0.0'],
     syncFullHistory: false,
   });
   session.sock = sock;
@@ -234,7 +234,7 @@ export async function connectToWhatsApp(restaurantId: string): Promise<Session> 
       session.qr = null;
       session.status = 'CONNECTED';
       session.user = sock.user || null;
-      console.log(`✅ ${tag} Conexión a WhatsApp establecida: ${sock.user?.name || sock.user?.id || 'Bot Koval'}`);
+      console.log(`✅ ${tag} Conexión a WhatsApp establecida: ${sock.user?.name || sock.user?.id || 'Bot KobePOS'}`);
       // El backend guarda el número real de la SIM: la carta pública dirige pedidos y chats a esta línea
       const phoneNumber = phoneFromJid(sock.user?.id);
       if (phoneNumber) void notifySessionNumber(restaurantId, phoneNumber);

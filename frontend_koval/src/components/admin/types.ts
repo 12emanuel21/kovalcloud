@@ -17,4 +17,7 @@ export interface AdminRestaurant {
   owner: TenantUser | null;
   users: TenantUser[];
   plan?: { id: string; name: string } | null;
+  /** Perfil para cotizar (solo SuperAdmin): pedidos aproximados por día y mesas declaradas */
+  estimatedDailyOrders?: number | null;
+  declaredTableCount?: number | null;
 }

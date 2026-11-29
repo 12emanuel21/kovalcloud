@@ -21,6 +21,7 @@ import { CustomersModule } from './customers/customers.module';
 import { SupportModule } from './support/support.module';
 import { PaymentsModule } from './payments/payments.module';
 import { ReservationsModule } from './reservations/reservations.module';
+import { PromotionsModule } from './promotions/promotions.module';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { ReservationsModule } from './reservations/reservations.module';
     SupportModule,
     PaymentsModule,
     ReservationsModule,
+    PromotionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

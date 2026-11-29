@@ -32,13 +32,14 @@ import { buildBranchQuestion, withBranchList } from './branch-choice';
 import { withAiUsageContext } from '../ai/ai-usage-context';
 import { RESERVATIONS_DISABLED_REPLY, handleBotReservation, todayLabel } from '../reservations/bot-reservations';
 import { resolveReservationMode } from '../reservations/reservation-engine';
-import { buildCategoryMenuMessage, findCategoryItems } from './category-menu';
+import { buildCategoryMenuMessage, categoryFollowUp, findCategoryItems } from './category-menu';
+import { loadActivePromotions, promotionSessionStart, promotionToOffer } from '../promotions/promotion-engine';
 import { activeCompareAtPrice } from '../menu-items/menu-item-offer';
 import { resolveRecommendationMode } from '../restaurants/recommendation-mode';
 import { isSoldOutToday, reserveStock, stockAlertsOf, type StockLevel } from '../menu-items/stock';
 import { buildOutOfStockReply, lineShortages, outOfStockItemsOf, stockTag } from './stock-replies';
 import type { Prisma } from '@prisma/client';
-import { activeSessionHistory } from './chat-session';
+import { CHAT_SESSION_TTL_MS, activeSessionHistory } from './chat-session';
 import { isHttpUrl, menuLinkReply, menuWebUrl, withMenuLink } from './menu-link';
 import { buildQuickReply, detectQuickIntent, hasPendingConfirmation } from './quick-replies';
 import {
@@ -1109,7 +1110,9 @@ export class MetaWhatsAppService {
           // Oferta vigente: la IA puede mencionarla (el precio que cobra siempre es Precio)
           const before = activeCompareAtPrice(i);
           // Stock diario: "AGOTADO HOY" o "Quedan N" (sin control de unidades, nada)
-          return `ID: ${i.id} | Categoría: ${i.category?.name ?? '-'} | Nombre: ${i.name} | Precio: ${i.price}${before !== null ? ` | Oferta (antes ${before})` : ''}${stockTag(i)}`;
+          // Descripción: la IA no sugiere un acompañamiento que el plato ya incluye ("con papas")
+          const description = i.description?.replace(/\s+/g, ' ').trim().slice(0, 160);
+          return `ID: ${i.id} | Categoría: ${i.category?.name ?? '-'} | Nombre: ${i.name} | Precio: ${i.price}${before !== null ? ` | Oferta (antes ${before})` : ''}${stockTag(i)}${description ? ` | Descripción: ${description}` : ''}`;
         })
         .join('\n');
 
@@ -1141,15 +1144,30 @@ export class MetaWhatsAppService {
         this.logger.log(`🕒 Sesión nueva para [${senderNumber}]: más de 3 h sin mensajes, contexto anterior descartado`);
       }
 
+      // Promociones "gancho" activas (Ajustes > Promociones): cada una se muestra una sola vez por
+      // conversación (saludo, categoría o antes del "¿Confirmas?"). Si fallan, el chat sigue sin ellas
+      const promotions = await loadActivePromotions(this.prisma, restaurant.id);
+      const promotionCtx = {
+        restaurantId: restaurant.id,
+        customerPhone: senderNumber,
+        since: promotionSessionStart(new Date(), CHAT_SESSION_TTL_MS, chatHistory[0]?.createdAt, lastReset?.createdAt),
+      };
+
       // 4.6. Atajo instantáneo: un saludo simple o "menú/carta" se responde sin esperar a la IA (que en
       //      un pico de demanda puede tardar), con el enlace a la carta. Con un resumen pendiente de
       //      "¿Confirmas?" no aplica: el mensaje sigue el flujo de confirmación.
       const quickIntent = detectQuickIntent(messageText);
       if (quickIntent && !hasPendingConfirmation(chatHistory)) {
+        const greetingPromo = quickIntent === 'greeting' ? await promotionToOffer(this.prisma, promotions, 'ON_GREETING', promotionCtx) : null;
         const quickReply = withNotice(
-          buildQuickReply(quickIntent, restaurant.name, menuWebUrl(restaurant), dayPartOf(new Date()), {
-            reservationsEnabled: restaurant.reservationsEnabled === true,
-          }),
+          [
+            buildQuickReply(quickIntent, restaurant.name, menuWebUrl(restaurant), dayPartOf(new Date()), {
+              reservationsEnabled: restaurant.reservationsEnabled === true,
+            }),
+            greetingPromo,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
         );
         this.logger.log(`⚡ [${restaurant.name}] Atajo de ${quickIntent === 'menu' ? 'carta' : 'saludo'} para [${senderNumber}] sin IA`);
         await this.sendTextMessage(targetPhoneId, targetToken, senderNumber, quickReply, isBaileys);
@@ -1196,6 +1214,10 @@ export class MetaWhatsAppService {
           : null;
       const aiExtras = {
         ...(reservationSettings ? { reservations: reservationSettings } : {}),
+        // Solo con promociones activas (la IA sabe responder si el cliente las pide)
+        ...(promotions.length > 0
+          ? { promotions: promotions.map(({ title, messageTemplate }) => ({ title, messageTemplate })) }
+          : {}),
         ...(multiBranch ? { branches: branches.map(({ name, address }) => ({ name, address })) } : {}),
         ...(customInstructions ? { customInstructions } : {}),
         // Sugerencias del asistente (Ajustes > Asistente): el modo y los productos marcados disponibles.
@@ -1459,10 +1481,13 @@ export class MetaWhatsAppService {
               if (paymentInstructions) finalResponse += `\n\n${paymentInstructions}`;
             }
           } else if (complete && aiResult.readyToConfirm) {
-            // 6.2. Datos completos: pedir confirmación con el total exacto (aún NO se crea el pedido)
+            // 6.2. Datos completos: pedir confirmación con el total exacto (aún NO se crea el pedido).
+            //      La promoción BEFORE_CONFIRM va justo antes del resumen, una sola vez por conversación
+            const confirmPromo = await promotionToOffer(this.prisma, promotions, 'BEFORE_CONFIRM', promotionCtx);
             finalResponse = [
               aiResult.responseToUser,
               addOnLockedNotice,
+              confirmPromo,
               buildConfirmationMessage(aiResult, lines, delivery, chosenBranch?.name),
             ]
               .filter((part) => part?.trim())
@@ -1482,19 +1507,40 @@ export class MetaWhatsAppService {
           finalResponse = aiResult.responseToUser?.trim() || AI_FALLBACK_REPLY;
         }
       }
+      // Respuesta de la IA sin cambios del paso 6 (el listado por categoría pone su propia introducción)
+      const aiReplyUntouched = finalResponse === aiResult.responseToUser;
       if (!finalResponse?.trim()) finalResponse = AI_FALLBACK_REPLY;
       // La IA preguntó la sede sin mostrar todas con su dirección: se agrega la lista
       if (multiBranch) finalResponse = withBranchList(finalResponse, branches);
 
-      // 6.5. "¿Qué hamburguesas tienen?": listado de esa categoría con precios y ofertas de la BD (la IA
-      //      nunca escribe precios) y el enlace a la carta web al final
+      // 6.4. Saludo que pasó por la IA ("hola, buenas noches, ¿cómo están?"): promoción ON_GREETING
+      if (aiResult.intent === 'GREETING' && aiReplyUntouched && !aiResult.menuCategory) {
+        const greetingPromo = await promotionToOffer(this.prisma, promotions, 'ON_GREETING', promotionCtx);
+        if (greetingPromo) finalResponse = `${finalResponse.trim()}\n\n${greetingPromo}`;
+      }
+
+      // 6.5. "¿Qué hamburguesas tienen?": listado animado de esa categoría con precios y ofertas de la BD
+      //      (la IA nunca escribe precios), la promoción ON_CATEGORY si aplica y el enlace a la carta web.
+      //      Si el paso 6 no cambió la respuesta, el listado trae su propia introducción: de la IA queda
+      //      solo la pregunta del siguiente paso (si la hay). Si la cambió (resumen, sede...), va después.
       if (aiResult.menuCategory) {
         const match = findCategoryItems(
           menuItems.filter((item) => !isSoldOutToday(item)),
           aiResult.menuCategory,
         );
-        const listing = match ? buildCategoryMenuMessage(match.category, match.items, menuWebUrl(restaurant)) : null;
-        if (listing) finalResponse = `${finalResponse.trim()}\n\n${listing}`.trim();
+        if (match) {
+          // Sin cambios del paso 6 ni lista de sedes agregada (o la IA no escribió nada)
+          const untouched = aiReplyUntouched && (finalResponse === aiResult.responseToUser || !aiResult.responseToUser?.trim());
+          const categoryPromo = await promotionToOffer(this.prisma, promotions, 'ON_CATEGORY', {
+            ...promotionCtx,
+            categories: [match.category, aiResult.menuCategory],
+          });
+          const listing = buildCategoryMenuMessage(match.category, match.items, menuWebUrl(restaurant), {
+            promotion: categoryPromo,
+            followUp: untouched ? categoryFollowUp(aiResult.responseToUser) : null,
+          });
+          if (listing) finalResponse = untouched ? listing : `${finalResponse.trim()}\n\n${listing}`.trim();
+        }
       }
 
       // 7. Enviar la respuesta generada por IA al cliente vía Meta Graph API v22.0

@@ -32,14 +32,16 @@ describe('Menú escrito por categoría y sugerencias del asistente', () => {
       expect(findCategoryItems(MENU, '')).toBeNull();
     });
 
-    it('texto limpio: nombre y precio, el anterior tachado si hay oferta, y el enlace a la carta al final', () => {
+    it('texto animado: intro con emojis, nombre y precio, el anterior tachado si hay oferta, cierre y el enlace a la carta al final', () => {
       const { category, items } = findCategoryItems(MENU, 'Hamburguesas')!;
       expect(buildCategoryMenuMessage(category, items, URL)).toBe(
         [
-          '*Hamburguesas*',
+          '¡Claro que sí! 😋 Aquí tienes nuestras deliciosas opciones de *HAMBURGUESAS* 🍔:',
+          '',
           '• Hamburguesa Sencilla — $18.000',
           '• Hamburguesa Doble — ~$30.000~ *$25.000* (-17%)',
           '',
+          '¿Cuál se te antoja? Dime y te lo agrego al pedido 😉',
           `📲 Si prefieres ver fotos y pedir desde ahí: ${URL}`,
         ].join('\n'),
       );
@@ -170,7 +172,7 @@ describe('Menú escrito por categoría y sugerencias del asistente', () => {
       return send.mock.calls.at(-1)?.[3] as string;
     };
 
-    it('"¿qué hamburguesas tienen?": la frase de la IA + el listado con precios de la BD y el enlace', async () => {
+    it('"¿qué hamburguesas tienen?": el listado animado (sin repetir la frase de la IA) con precios de la BD y el enlace', async () => {
       await build({ recommendationMode: 'AUTO' });
       const sent = await run('¿qué hamburguesas tienen?', {
         intent: 'QUESTION',
@@ -178,7 +180,8 @@ describe('Menú escrito por categoría y sugerencias del asistente', () => {
         menuCategory: 'Hamburguesas',
         responseToUser: 'Claro, estas son nuestras hamburguesas:',
       });
-      expect(sent).toContain('Claro, estas son nuestras hamburguesas:\n\n*Hamburguesas*\n• Hamburguesa Sencilla — $18.000');
+      expect(sent).toContain('¡Claro que sí! 😋 Aquí tienes nuestras deliciosas opciones de *HAMBURGUESAS* 🍔:\n\n• Hamburguesa Sencilla — $18.000');
+      expect(sent).not.toContain('Claro, estas son nuestras hamburguesas:');
       expect(sent).toContain('~$30.000~ *$25.000* (-17%)');
       expect(sent.trim().endsWith(`Si prefieres ver fotos y pedir desde ahí: ${URL}`)).toBe(true);
       // El enlace una sola vez

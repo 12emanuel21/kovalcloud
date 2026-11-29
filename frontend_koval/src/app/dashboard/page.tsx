@@ -2,13 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { io } from 'socket.io-client';
 import {
   AlertTriangle,
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  Bike,
   ChefHat,
+  CircleCheck,
   Clock,
+  Hourglass,
   DollarSign,
   Inbox,
   RefreshCw,
@@ -23,7 +27,9 @@ import OrderDetailModal from '@/components/orders/OrderDetailModal';
 import { SalesMetricsPanel } from '@/components/dashboard/SalesMetricsPanel';
 import {
   computeMetrics,
+  computeStatusSummary,
   latestOrders,
+  type StatusBucket,
   type DashboardOrder,
   type OrderStatus,
   type OrderType,
@@ -31,6 +37,29 @@ import {
 
 const API_URL = typeof window !== 'undefined' ? '/api' : 'http://koval_backend:4000';
 const AUTO_REFRESH_MS = 30_000;
+/** Varios eventos seguidos (un pedido que cambia de estado dos veces) se agrupan en una sola recarga */
+const LIVE_REFRESH_DEBOUNCE_MS = 800;
+const SOCKET_URL =
+  typeof window === 'undefined'
+    ? API_URL
+    : window.location.port === '3030'
+      ? `${window.location.protocol}//${window.location.hostname}:4000` // acceso directo sin Nginx
+      : '/'; // detrás de Nginx -> /socket.io/ proxificado
+
+/** Tarjetas de estado del día: cada una abre su columna del Kanban */
+const STATUS_CARDS: Array<{
+  id: StatusBucket;
+  label: string;
+  hint: string;
+  column: 'pending' | 'preparing' | 'delivered';
+  icon: LucideIcon;
+  className: string;
+}> = [
+  { id: 'pending', label: 'Pendientes', hint: 'Por aceptar', column: 'pending', icon: Hourglass, className: 'border-amber-500/30 bg-amber-500/10 text-amber-300' },
+  { id: 'preparing', label: 'En preparación', hint: 'En cocina', column: 'preparing', icon: ChefHat, className: 'border-blue-500/30 bg-blue-500/10 text-blue-300' },
+  { id: 'ready', label: 'Listos', hint: 'Para recoger o en mesa', column: 'delivered', icon: CircleCheck, className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' },
+  { id: 'dispatched', label: 'Despachados', hint: 'Con repartidor o entregados', column: 'delivered', icon: Bike, className: 'border-violet-500/30 bg-violet-500/10 text-violet-300' },
+];
 
 const currency = new Intl.NumberFormat('es-CO', {
   style: 'currency',
@@ -140,6 +169,8 @@ export default function CommandCenterPage() {
   const [detailOrder, setDetailOrder] = useState<DashboardOrder | null>(null);
   // Sube con cada refresco para que el panel de ventas también se actualice
   const [metricsRefreshKey, setMetricsRefreshKey] = useState(0);
+  // WebSocket: los pedidos nuevos o que cambian de estado recargan el resumen al instante
+  const [live, setLive] = useState(false);
 
   /** Petición pura (sin estado): la usan el efecto y el botón de actualizar */
   const loadOrders = useCallback(async (): Promise<DashboardOrder[]> => {
@@ -181,6 +212,38 @@ export default function CommandCenterPage() {
     };
   }, [loadOrders, restaurantId]);
 
+  // Tiempo real: con cada evento del Kanban se recargan los pedidos (agrupando ráfagas)
+  useEffect(() => {
+    if (!restaurantId) return;
+    const socket = io(SOCKET_URL, {
+      path: '/socket.io/',
+      transports: ['websocket', 'polling'],
+      auth: { token: token || localStorage.getItem('koval_token') || '' },
+    });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const refresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        loadOrders()
+          .then((data) => {
+            setOrders(data);
+            setError(null);
+          })
+          .catch(() => undefined);
+      }, LIVE_REFRESH_DEBOUNCE_MS);
+    };
+    socket.on('connect', () => {
+      setLive(true);
+      socket.emit('join_restaurant', { restaurantId });
+    });
+    socket.on('disconnect', () => setLive(false));
+    for (const event of ['new_order', 'order_updated', 'order_status_updated', 'order_removed']) socket.on(event, refresh);
+    return () => {
+      if (timer) clearTimeout(timer);
+      socket.disconnect();
+    };
+  }, [restaurantId, token, loadOrders]);
+
   const handleManualRefresh = async () => {
     setRefreshing(true);
     setMetricsRefreshKey((key) => key + 1);
@@ -196,6 +259,7 @@ export default function CommandCenterPage() {
 
   const metrics = useMemo(() => (orders ? computeMetrics(orders) : null), [orders]);
   const recent = useMemo(() => (orders ? latestOrders(orders, 5) : []), [orders]);
+  const statusSummary = useMemo(() => (orders ? computeStatusSummary(orders) : null), [orders]);
   const loading = orders === null && !error;
 
   const delta = metrics?.salesDeltaPct;
@@ -234,6 +298,40 @@ export default function CommandCenterPage() {
           <span>{error}</span>
         </div>
       )}
+
+      {/* Estados del día en vivo: cada tarjeta abre su columna del Kanban */}
+      <section aria-label="Pedidos de hoy por estado" className="space-y-2">
+        <div className="flex items-center gap-2 text-xs text-slate-500">
+          <span className={`h-2 w-2 rounded-full ${live ? 'bg-emerald-400 animate-pulse' : 'bg-slate-600'}`} aria-hidden />
+          {live ? 'En vivo' : 'Actualización cada 30 s'} · pedidos de hoy
+        </div>
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {STATUS_CARDS.map((card) => {
+            const Icon = card.icon;
+            const count = statusSummary?.[card.id];
+            return (
+              <Link
+                key={card.id}
+                href={`/dashboard/orders?columna=${card.column}`}
+                aria-label={`${card.label}: ${count ?? 0} pedidos hoy. Abrir en el tablero`}
+                className={`group flex min-h-24 flex-col justify-between rounded-xl border p-4 transition hover:brightness-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${card.className}`}
+              >
+                <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+                  {card.label}
+                  <Icon className="h-4 w-4 shrink-0 opacity-80" />
+                </span>
+                <span className="mt-2 flex items-end justify-between gap-2">
+                  <span className="text-3xl font-black tabular-nums text-white">{count === undefined ? '–' : count}</span>
+                  <span className="flex items-center gap-1 text-[11px] opacity-80">
+                    <span className="hidden sm:inline">{card.hint}</span>
+                    <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+                  </span>
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Métricas rápidas */}
       <section aria-label="Métricas rápidas" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

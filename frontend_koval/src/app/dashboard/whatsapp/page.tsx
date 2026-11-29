@@ -83,7 +83,7 @@ function WhatsAppDashboard() {
   const [isDisconnecting, setIsDisconnecting] = useState<boolean>(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [testPhone, setTestPhone] = useState<string>('');
-  const [testMessage, setTestMessage] = useState<string>('¡Hola! Este es un mensaje de prueba de Koval Cloud.');
+  const [testMessage, setTestMessage] = useState<string>('¡Hola! Este es un mensaje de prueba de KobePOS.');
   const [isSendingTest, setIsSendingTest] = useState<boolean>(false);
   const [testFeedback, setTestFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -683,7 +683,7 @@ function WhatsAppDashboard() {
                   <div>
                     <h3 className="text-base font-bold text-white">Sesión Activa</h3>
                     <p className="text-xs text-slate-400">
-                      Usuario conectado: <strong className="text-emerald-400">{user?.name || user?.id || 'Bot Koval'}</strong>
+                      Usuario conectado: <strong className="text-emerald-400">{user?.name || user?.id || 'Bot KobePOS'}</strong>
                     </p>
                   </div>
                 </div>

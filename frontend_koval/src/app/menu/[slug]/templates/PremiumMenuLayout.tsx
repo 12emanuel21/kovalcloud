@@ -427,7 +427,7 @@ export function PremiumMenuLayout({
           </div>
         </div>
         <p className={`mx-auto mt-8 max-w-7xl px-4 text-xs md:px-6 ${palette.muted}`}>
-          © {new Date().getFullYear()} {restaurant.name} · Menú digital por KovalCloud
+          © {new Date().getFullYear()} {restaurant.name} · Menú digital por KobePOS
         </p>
       </footer>
 

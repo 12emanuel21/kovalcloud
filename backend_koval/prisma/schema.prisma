@@ -157,6 +157,7 @@ model Restaurant {
   tables         RestaurantTable[]
   reservations   Reservation[]
   aiUsageLogs    AiUsageLog[]
+  promotions     Promotion[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -503,4 +504,25 @@ model AiUsageLog {
   createdAt        DateTime    @default(now())
 
   @@index([restaurantId, createdAt])
+}
+
+// Promociones "gancho" del local (Ajustes > Promociones). El bot de WhatsApp las muestra una sola vez
+// por conversación: al saludar (ON_GREETING), al listar una categoría (ON_CATEGORY) o justo antes
+// del "¿Confirmas?" del pedido (BEFORE_CONFIRM). El texto lo escribe el dueño; los precios que se
+// cobran siempre salen del menú.
+model Promotion {
+  id              String     @id @default(uuid())
+  restaurantId    String
+  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  title           String
+  messageTemplate String
+  // ON_CATEGORY | BEFORE_CONFIRM | ON_GREETING
+  triggerType     String
+  // Solo ON_CATEGORY: la categoría que la dispara ("Salchipapas", "Perros")
+  categoryName    String?
+  isActive        Boolean    @default(true)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([restaurantId, isActive])
 }

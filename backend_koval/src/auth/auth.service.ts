@@ -176,7 +176,7 @@ export class AuthService {
     if (user.isTwoFactorEnabled) throw new ConflictException('La autenticación en 2 pasos ya está activa');
 
     const secret = authenticator.generateSecret();
-    const otpauthUrl = authenticator.keyuri(email, 'KovalCloud', secret);
+    const otpauthUrl = authenticator.keyuri(email, 'KobePOS', secret);
 
     await this.prisma.user.update({
       where: { id: userId },

@@ -12,6 +12,7 @@ import { BranchesSection } from './BranchesSection';
 import { CustomInstructionsCard } from './CustomInstructionsCard';
 import { RecommendationModeCard } from './RecommendationModeCard';
 import { ReservationSettingsCard, TablesCard } from './ReservationsSettings';
+import { PromotionsCard } from './PromotionsSettings';
 import { AddressPaymentsCard, LocalDataCard } from './LocalDataCards';
 import { BusinessHoursCard, EmergencyCloseCard } from './ScheduleCards';
 import { MenuAppearanceCard, MenuLinkCard } from './MenuAppearanceCards';
@@ -132,6 +133,8 @@ function SettingsSection({
           <TablesCard />
         </>
       );
+    case 'promociones':
+      return <PromotionsCard />;
     case 'apariencia':
       return (
         <>

@@ -54,7 +54,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl">
         
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-black text-white tracking-tighter">KovalCloud Admin</h1>
+          <h1 className="text-3xl font-black text-white tracking-tighter">KobePOS Admin</h1>
           <p className="text-sm text-slate-400 mt-2">Ingresa a tu panel de control</p>
         </div>
 

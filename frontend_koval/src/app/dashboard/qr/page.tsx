@@ -99,7 +99,7 @@ export default function QRGeneratorPage() {
     // Pie de página
     ctx.fillStyle = '#64748b';
     ctx.font = '22px system-ui, -apple-system, sans-serif';
-    ctx.fillText('Powered by Koval Cloud', exportSize / 2, exportSize + 160);
+    ctx.fillText('Powered by KobePOS', exportSize / 2, exportSize + 160);
 
     // Generar y disparar descarga
     const pngUrl = exportCanvas.toDataURL('image/png');
@@ -375,7 +375,7 @@ export default function QRGeneratorPage() {
               {/* Branding Footer */}
               <div className="pt-3 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                 <span>Powered by</span>
-                <span className="text-slate-700">Koval Cloud</span>
+                <span className="text-slate-700">KobePOS</span>
               </div>
             </div>
 

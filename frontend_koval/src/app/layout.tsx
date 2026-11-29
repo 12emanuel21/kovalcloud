@@ -19,7 +19,7 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'Koval Cloud | Plataforma de Gestión de Restaurantes',
+  title: 'KobePOS | Plataforma de Gestión de Restaurantes',
   description: 'Panel de administración, menú digital y pedidos online para restaurantes.',
 };
 

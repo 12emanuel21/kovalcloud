@@ -12,6 +12,7 @@ import {
   Clock,
   CreditCard,
   MapPin,
+  Megaphone,
   MessageCircle,
   Palette,
   ShieldCheck,
@@ -27,6 +28,7 @@ export type SettingsTab =
   | 'domicilio'
   | 'sedes'
   | 'mesas'
+  | 'promociones'
   | 'repartidores'
   | 'equipo'
   | 'apariencia'
@@ -57,12 +59,13 @@ export const SETTINGS_GROUPS: Array<{ label: string; hint: string; tabs: Setting
   },
   {
     label: 'Operación',
-    hint: 'Tu equipo y tus locales',
+    hint: 'Tu equipo, tus locales y tus ventas',
     tabs: [
       { id: 'repartidores', label: 'Repartidores', icon: Bike },
       { id: 'equipo', label: 'Equipo de cocina', icon: ChefHat },
       { id: 'sedes', label: 'Sedes', icon: Building2 },
       { id: 'mesas', label: 'Mesas y reservas', icon: Armchair },
+      { id: 'promociones', label: 'Promociones', icon: Megaphone },
     ],
   },
   {

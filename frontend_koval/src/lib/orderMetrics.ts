@@ -25,6 +25,10 @@ export interface DashboardOrder {
   paymentStatus?: string | null;
   driverName?: string | null;
   branch?: { name: string } | null;
+  /** Despachado con repartidor (domicilio) */
+  dispatchedAt?: string | null;
+  /** Entregado / archivado desde el Kanban */
+  archivedAt?: string | null;
 }
 
 export interface DashboardMetrics {
@@ -121,4 +125,38 @@ export function latestOrders(orders: DashboardOrder[], limit = 5): DashboardOrde
   return [...orders]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, limit);
+}
+
+/** Tarjetas de estado del día en el dashboard (cada una abre su columna del Kanban) */
+export type StatusBucket = 'pending' | 'preparing' | 'ready' | 'dispatched';
+export type StatusSummary = Record<StatusBucket, number>;
+
+/**
+ * Pedidos de hoy por estado, con la misma lógica del Kanban:
+ * - Pendientes: PENDING (y CONFIRMED, aún sin pasar a cocina).
+ * - En preparación: PREPARING.
+ * - Listos: DELIVERED aún en el tablero sin repartidor (para recoger o en mesa, esperando al cliente).
+ * - Despachados: DELIVERED que salió con repartidor o ya se entregó / archivó.
+ * Los cancelados no cuentan.
+ */
+export function computeStatusSummary(orders: DashboardOrder[], now: Date = new Date()): StatusSummary {
+  const todayStart = startOfDay(now).getTime();
+  const summary: StatusSummary = { pending: 0, preparing: 0, ready: 0, dispatched: 0 };
+  for (const order of orders) {
+    if (new Date(order.createdAt).getTime() < todayStart) continue;
+    switch (order.status) {
+      case 'PENDING':
+      case 'CONFIRMED':
+        summary.pending++;
+        break;
+      case 'PREPARING':
+        summary.preparing++;
+        break;
+      case 'DELIVERED':
+        if (order.dispatchedAt || order.archivedAt) summary.dispatched++;
+        else summary.ready++;
+        break;
+    }
+  }
+  return summary;
 }

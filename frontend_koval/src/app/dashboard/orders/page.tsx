@@ -196,6 +196,14 @@ export default function OrdersPage() {
   const singleBranch = branches.length === 1;
   // Columna visible en móvil y tablet (en escritorio se ven las 3)
   const [mobileColumn, setMobileColumn] = useState<KanbanColumnId>('pending');
+  // Acceso directo desde el resumen del dashboard (/dashboard/orders?columna=preparing)
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('columna');
+    if (!requested || !KANBAN_COLUMNS.some((column) => column.id === requested)) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- columna inicial desde la URL
+    setMobileColumn(requested as KanbanColumnId);
+    document.getElementById(`kanban-column-${requested}`)?.scrollIntoView({ block: 'start' });
+  }, []);
   // Botones rápidos de domicilio: montos del local y sedes activas (dueño y cocina)
   const [feeOptions, setFeeOptions] = useState<{ presets: number[]; branches: DeliveryFeeBranch[] }>({
     presets: DEFAULT_DELIVERY_FEE_PRESETS,

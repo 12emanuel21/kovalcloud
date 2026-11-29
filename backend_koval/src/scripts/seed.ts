@@ -16,7 +16,7 @@ async function main() {
     update: {},
     create: {
       id: 'plan-cloud-base',
-      name: 'Koval Cloud (Restaurantes)',
+      name: 'KobePOS Cloud (Restaurantes)',
       price: 0, // Gratis inicial / setup cobrado
     },
   });
@@ -26,7 +26,7 @@ async function main() {
     update: {},
     create: {
       id: 'plan-on-premise',
-      name: 'Koval Enterprise On-Premise',
+      name: 'KobePOS Enterprise On-Premise',
       price: 2000000,
     },
   });

@@ -33,3 +33,14 @@ export function estimateCostUsd(model: string, promptTokens: number, completionT
   const price = pricingFor(model);
   return (Math.max(0, promptTokens) * price.inputPerMillion + Math.max(0, completionTokens) * price.outputPerMillion) / 1_000_000;
 }
+
+/**
+ * Mensaje de marketing (campañas) por la API oficial de Meta (WhatsApp Cloud API) a Colombia, en USD.
+ * Referencia para la calculadora del SuperAdmin; verifícala en la tabla vigente de Meta y ajústala
+ * con META_MARKETING_MESSAGE_USD. Con Baileys (WhatsApp Web) los mensajes no tienen costo por envío.
+ */
+export const DEFAULT_META_MARKETING_MESSAGE_USD = 0.0125;
+export function metaMarketingMessageUsd(env: NodeJS.ProcessEnv = process.env): number {
+  const price = Number(env.META_MARKETING_MESSAGE_USD);
+  return Number.isFinite(price) && price >= 0 && env.META_MARKETING_MESSAGE_USD?.trim() ? price : DEFAULT_META_MARKETING_MESSAGE_USD;
+}

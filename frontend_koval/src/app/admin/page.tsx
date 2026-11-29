@@ -30,6 +30,34 @@ export default function AdminHomePage() {
   // Restaurante cuyo dueño se está editando (modal abierto)
   const [editing, setEditing] = useState<(AdminRestaurant & { owner: TenantUser }) | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [savingProfileId, setSavingProfileId] = useState<string | null>(null);
+
+  /** Pedidos/día estimados y mesas: se guardan al salir del campo (vacío = sin dato) */
+  const saveProfile = async (restaurant: AdminRestaurant, field: 'estimatedDailyOrders' | 'declaredTableCount', raw: string) => {
+    const value = raw.trim() === '' ? null : Number(raw);
+    if (value !== null && (!Number.isInteger(value) || value < 0)) {
+      setError('Escribe un número entero (0 o más) o déjalo vacío.');
+      return;
+    }
+    if (value === (restaurant[field] ?? null)) return;
+    setSavingProfileId(restaurant.id);
+    setError(null);
+    try {
+      const res = await fetch(`${API_URL}/admin/restaurants/${restaurant.id}/profile`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: value }),
+      });
+      if (!res.ok) throw new Error(`No se pudo guardar el perfil de ${restaurant.name} (${res.status})`);
+      const saved: Pick<AdminRestaurant, 'estimatedDailyOrders' | 'declaredTableCount'> = await res.json();
+      setRestaurants((prev) => prev.map((r) => (r.id === restaurant.id ? { ...r, ...saved } : r)));
+      setNotice(`Perfil de ${restaurant.name} actualizado.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'No se pudo guardar el perfil');
+    } finally {
+      setSavingProfileId(null);
+    }
+  };
 
   const loadRestaurants = useCallback(async () => {
     if (!token) return;
@@ -77,7 +105,7 @@ export default function AdminHomePage() {
         <div>
           <h1 className="text-2xl font-black tracking-tight text-white md:text-3xl">Restaurantes</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Clientes de KovalCloud y sus dueños. {restaurants.length > 0 && `${restaurants.length} en total.`}
+            Clientes de KobePOS y sus dueños. {restaurants.length > 0 && `${restaurants.length} en total.`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -116,12 +144,14 @@ export default function AdminHomePage() {
 
       <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[880px] text-left text-sm">
+          <table className="w-full min-w-[1040px] text-left text-sm">
             <thead className="border-b border-zinc-800 bg-zinc-900/80 text-xs uppercase tracking-wider text-zinc-500">
               <tr>
                 <th className="px-5 py-3 font-semibold">Nombre del Restaurante</th>
                 <th className="px-5 py-3 font-semibold">Subdominio / Slug</th>
                 <th className="px-5 py-3 font-semibold">Email del Dueño</th>
+                <th className="px-3 py-3 text-center font-semibold" title="Pedidos aproximados por día (para cotizar el plan)">Pedidos/día</th>
+                <th className="px-3 py-3 text-center font-semibold" title="Mesas declaradas por el local">Mesas</th>
                 <th className="px-5 py-3 font-semibold">Fecha de Creación</th>
                 <th className="px-5 py-3 text-right font-semibold">Acciones</th>
               </tr>
@@ -130,7 +160,7 @@ export default function AdminHomePage() {
               {loading && restaurants.length === 0 ? (
                 Array.from({ length: 3 }).map((_, i) => (
                   <tr key={i}>
-                    {Array.from({ length: 5 }).map((__, j) => (
+                    {Array.from({ length: 7 }).map((__, j) => (
                       <td key={j} className="px-5 py-4">
                         <div className="h-4 w-3/4 animate-pulse rounded bg-zinc-800" />
                       </td>
@@ -139,7 +169,7 @@ export default function AdminHomePage() {
                 ))
               ) : restaurants.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-14 text-center">
+                  <td colSpan={7} className="px-5 py-14 text-center">
                     <Building2 className="mx-auto h-8 w-8 text-zinc-600" />
                     <p className="mt-2 text-sm text-zinc-400">Aún no hay restaurantes. Crea el primero.</p>
                   </td>
@@ -176,6 +206,26 @@ export default function AdminHomePage() {
                         <span className="text-xs text-amber-400">Sin dueño asignado</span>
                       )}
                     </td>
+                    {(['estimatedDailyOrders', 'declaredTableCount'] as const).map((field) => (
+                      <td key={field} className="px-3 py-4 text-center">
+                        <input
+                          // Al guardar cambia el valor: la key reinicia el campo con el dato del servidor
+                          key={`${field}-${r[field] ?? ''}`}
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          defaultValue={r[field] ?? ''}
+                          placeholder="—"
+                          disabled={savingProfileId === r.id}
+                          onBlur={(e) => saveProfile(r, field, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                          }}
+                          aria-label={`${field === 'estimatedDailyOrders' ? 'Pedidos aproximados por día' : 'Mesas declaradas'} de ${r.name}`}
+                          className="h-10 w-20 rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-center text-sm text-white outline-none focus:border-violet-500 disabled:opacity-50"
+                        />
+                      </td>
+                    ))}
                     <td className="px-5 py-4 text-zinc-400">{formatDate(r.createdAt)}</td>
                     <td className="px-5 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
