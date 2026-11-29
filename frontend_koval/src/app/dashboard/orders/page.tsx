@@ -14,6 +14,7 @@ import DeliveryFeeActions, {
 import DispatchModal from '@/components/orders/DispatchModal';
 import PaymentProofModal from '@/components/orders/PaymentProofModal';
 import OrderDetailModal from '@/components/orders/OrderDetailModal';
+import { downloadOrderPdf, openOrderTicket } from '@/lib/order-documents';
 import { formatCustomerPhone, isLidContact, waPhone } from '@/lib/customer-phone';
 import { orderNumberLabel } from '@/lib/order-number';
 import { branchNameOf, hasMultipleBranches, useBranches } from '../settings/useBranches';
@@ -171,7 +172,10 @@ const quickActionClass =
   'inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition';
 
 export default function OrdersPage() {
-  const { restaurantId, token, logout } = useAuth();
+  const { restaurantId, token, logout, user } = useAuth();
+  // La cocina imprime la comanda (sin importes); el comprobante PDF es del panel del dueño
+  const canDownloadPdf = user?.role !== 'KITCHEN';
+  const [pdfError, setPdfError] = useState<{ orderId: string; text: string } | null>(null);
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -740,6 +744,34 @@ export default function OrdersPage() {
             </div>
           )}
         </div>
+
+        {/* Comanda térmica y comprobante interno (no son factura electrónica) */}
+        <div className="flex gap-2 border-t border-slate-700/70 pt-2.5">
+          <button
+            type="button"
+            onClick={() => openOrderTicket(order.id)}
+            className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-600 px-2 text-xs font-semibold text-slate-200 transition hover:border-slate-400 hover:bg-slate-700/50"
+            title="Imprimir Comanda / Ticket (58 u 80 mm)"
+          >
+            🖨️ Comanda
+          </button>
+          {canDownloadPdf && (
+            <button
+              type="button"
+              onClick={() => {
+                setPdfError(null);
+                downloadOrderPdf(order.id, token).catch((err: unknown) =>
+                  setPdfError({ orderId: order.id, text: err instanceof Error ? err.message : 'No se pudo generar el comprobante PDF.' }),
+                );
+              }}
+              className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-600 px-2 text-xs font-semibold text-slate-200 transition hover:border-slate-400 hover:bg-slate-700/50"
+              title="Descargar Comprobante PDF"
+            >
+              📄 PDF
+            </button>
+          )}
+        </div>
+        {pdfError?.orderId === order.id && <p className="text-[11px] text-rose-300">{pdfError.text}</p>}
       </div>
     );
   };

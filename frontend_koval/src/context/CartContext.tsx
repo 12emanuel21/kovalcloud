@@ -8,6 +8,8 @@ export interface CartItem {
   price: number;
   quantity: number;
   imageUrl?: string;
+  /** Stock diario: unidades que quedan hoy (sin límite si no existe) */
+  maxQuantity?: number;
 }
 
 interface CartContextType {
@@ -62,6 +64,9 @@ export const CartProvider: React.FC<{ restaurantId: string; children: React.Reac
     }
   }, [items, hydratedKey, storageKey]);
 
+  /** Nunca más de las unidades que quedan hoy (stock diario) */
+  const capped = (quantity: number, max?: number) => (typeof max === 'number' ? Math.min(quantity, Math.max(0, max)) : quantity);
+
   const addItem = (item: Omit<CartItem, 'quantity'>, quantity: number = 1) => {
     setItems((prevItems) => {
       const existingIndex = prevItems.findIndex((i) => i.id === item.id);
@@ -69,11 +74,13 @@ export const CartProvider: React.FC<{ restaurantId: string; children: React.Reac
         const updated = [...prevItems];
         updated[existingIndex] = {
           ...updated[existingIndex],
-          quantity: updated[existingIndex].quantity + quantity,
+          maxQuantity: item.maxQuantity,
+          quantity: capped(updated[existingIndex].quantity + quantity, item.maxQuantity),
         };
         return updated;
       }
-      return [...prevItems, { ...item, quantity }];
+      const first = capped(quantity, item.maxQuantity);
+      return first > 0 ? [...prevItems, { ...item, quantity: first }] : prevItems;
     });
   };
 
@@ -92,7 +99,7 @@ export const CartProvider: React.FC<{ restaurantId: string; children: React.Reac
       return;
     }
     setItems((prevItems) =>
-      prevItems.map((item) => (item.id === id ? { ...item, quantity } : item))
+      prevItems.map((item) => (item.id === id ? { ...item, quantity: capped(quantity, item.maxQuantity) } : item))
     );
   };
 

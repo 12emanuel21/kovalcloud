@@ -77,6 +77,8 @@ export function useMenuLogic(restaurant: RestaurantData) {
       name: item.name,
       price: item.price,
       imageUrl: item.imageUrl,
+      // Stock diario: el carrito no pasa de las unidades que quedan hoy
+      ...(typeof item.stockQuantity === 'number' ? { maxQuantity: item.stockQuantity } : {}),
     });
 
     // Feedback visual temporal

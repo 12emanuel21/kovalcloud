@@ -180,6 +180,12 @@ model MenuItem {
   compareAtPrice Float?
   // Producto o combo que el asistente puede sugerir (Restaurant.recommendationMode MANUAL o AUTO)
   isRecommended  Boolean @default(false)
+  // Stock diario por unidades: false = ilimitado (como siempre). Con true, cada pedido descuenta
+  // stockQuantity y con 0 el producto queda agotado por hoy
+  trackStock        Boolean @default(false)
+  stockQuantity     Int?
+  // Aviso de "quedan pocas" al panel cuando stockQuantity llega a este número o menos
+  lowStockThreshold Int     @default(3)
   imageUrl    String? // URL de la imagen del plato
   isAvailable Boolean @default(true) // Switch para marcar platos agotados
 
@@ -294,6 +300,8 @@ model OrderItem {
   quantity  Int
   unitPrice Float
   subtotal  Float
+  // Esta línea descontó stock del producto (trackStock): al cancelar se devuelven sus unidades una sola vez
+  stockReserved Boolean @default(false)
 }
 
 model AutoReply {

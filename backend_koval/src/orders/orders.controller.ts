@@ -97,6 +97,27 @@ export class OrdersController {
     return this.ordersService.deliveryFeeOptions(user, restaurantId);
   }
 
+  // Comanda / ticket para la impresora térmica (la cocina, sin importes)
+  @KitchenAccess()
+  @UseGuards(JwtAuthGuard)
+  @Get(':id/receipt')
+  receipt(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.ordersService.receipt(id, user);
+  }
+
+  // Comprobante PDF (soporte interno, no es factura electrónica). Solo el panel del dueño.
+  @UseGuards(JwtAuthGuard)
+  @Get(':id/receipt/pdf')
+  async receiptPdf(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    const { buffer, filename } = await this.ordersService.receiptPdf(id, user);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    });
+    return new StreamableFile(buffer);
+  }
+
   @KitchenAccess()
   @UseGuards(JwtAuthGuard)
   @Get(':id')

@@ -1,4 +1,5 @@
-import { IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, IsUrl, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUrl, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { MAX_STOCK_QUANTITY } from './update-stock.dto';
 
 export class CreateMenuItemDto {
   @IsString()
@@ -23,6 +24,24 @@ export class CreateMenuItemDto {
   @IsBoolean()
   @IsOptional()
   isRecommended?: boolean;
+
+  /** Controlar unidades disponibles hoy (false = ilimitado) */
+  @IsBoolean()
+  @IsOptional()
+  trackStock?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt({ message: 'La cantidad debe ser un número entero' })
+  @Min(0, { message: 'La cantidad no puede ser negativa' })
+  @Max(MAX_STOCK_QUANTITY)
+  stockQuantity?: number | null;
+
+  @IsOptional()
+  @IsInt({ message: 'El aviso de pocas unidades debe ser un número entero' })
+  @Min(0)
+  @Max(10_000)
+  lowStockThreshold?: number;
 
   // Enlace externo (http/https) pegado por el dueño; "" o null quita la foto. Las fotos subidas
   // las asigna POST /restaurants/:id/menu-items/:itemId/image, no este campo.

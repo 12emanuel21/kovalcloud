@@ -8,6 +8,7 @@ import * as path from 'path';
 import { Prisma, Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { maskSecret, sanitizeRestaurant, stripInternalRestaurantFields } from './sanitize-restaurant';
+import { publicStockView } from '../menu-items/stock-view';
 import { cleanCustomInstructions } from './custom-instructions';
 import { UpdateRestaurantConfigDto } from './dto/update-restaurant-config.dto';
 import { isRestaurantClosed, parseBusinessHours } from './business-hours';
@@ -186,6 +187,10 @@ export class RestaurantsService {
     return {
       // Sin secretos ni datos internos (las instrucciones del local son solo para el asistente)
       ...stripInternalRestaurantFields(sanitizeRestaurant(restaurant)),
+      // Stock diario: los productos sin unidades hoy se ven agotados en la carta
+      ...(restaurant.categories
+        ? { categories: restaurant.categories.map((category) => ({ ...category, items: (category.items ?? []).map(publicStockView) })) }
+        : {}),
       isWompiEnabled: restaurant.isWompiEnabled,
       onlinePaymentsEnabled: isOnlinePaymentEnabled(restaurant),
       // Número para wa.me (solo dígitos, con indicativo): la SIM/línea conectada al bot y, si no hay

@@ -34,6 +34,9 @@ import {
   usableFlatDeliveryFee,
 } from './delivery-fee';
 import type { SetDeliveryFeeDto } from './dto/set-delivery-fee.dto';
+import { availableUnits, outOfStockError, quantitiesByItem, releaseStock, reserveStock, stockAlertsOf, type StockLevel } from '../menu-items/stock';
+import { buildReceipt, receiptFilename, type Receipt } from './receipt';
+import { renderReceiptPdf } from './receipt-pdf';
 import { computeSalesMetrics, metricsRange, resolveMetricsDays, type SalesMetrics } from './sales-metrics';
 
 /**
@@ -187,6 +190,15 @@ export class OrdersService {
       });
     }
 
+    // 3.1. Stock diario: aviso temprano con lo que se acaba de leer (la transacción lo vuelve a validar
+    //      de forma atómica, por si otro pedido se lleva las últimas unidades entre tanto)
+    const requested = quantitiesByItem(items);
+    const earlyShortages = menuItems
+      .filter((m) => m.trackStock && (availableUnits(m) ?? 0) < (requested.get(m.id) ?? 0))
+      .map((m) => ({ menuItemId: m.id, name: m.name, requested: requested.get(m.id) ?? 0, available: availableUnits(m) ?? 0 }));
+    if (earlyShortages.length > 0) throw outOfStockError(earlyShortages);
+    const tracksStock = menuItems.some((m) => m.trackStock);
+
     let calculatedTotal = 0;
     const itemsToCreate = items.map((item) => {
       const menuItem = menuItems.find((m) => m.id === item.menuItemId);
@@ -236,8 +248,14 @@ export class OrdersService {
       acceptTerms,
     });
 
-    // 4. Crear la orden y sus items dentro de una transacción de Prisma
+    // 4. Crear la orden y sus items dentro de una transacción de Prisma. Con productos de stock diario,
+    //    en la misma transacción se descuentan sus unidades (si no alcanzan, no se crea nada)
+    let stockLevels: StockLevel[] = [];
     const createdOrder = await this.prisma.$transaction(async (tx) => {
+      const { reservedIds, levels } = tracksStock
+        ? await reserveStock(tx, restaurantId, itemsToCreate)
+        : { reservedIds: new Set<string>(), levels: [] };
+      stockLevels = levels;
       return await tx.order.create({
         data: {
           restaurantId,
@@ -270,6 +288,7 @@ export class OrdersService {
               quantity: item.quantity,
               unitPrice: item.unitPrice,
               subtotal: item.subtotal,
+              ...(reservedIds.has(item.menuItemId) ? { stockReserved: true } : {}),
             })),
           },
         },
@@ -301,8 +320,10 @@ export class OrdersService {
     // Turno del día (#01, #02...): lo ven el cliente, el Kanban y el KDS
     const dailyNumber = await dailyNumberOf(this.prisma, order);
 
-    // 5. Emitir evento WebSocket en tiempo real
+    // 5. Emitir evento WebSocket en tiempo real (y el aviso de stock bajo / agotado, si aplica)
     this.ordersGateway.emitNewOrder(restaurantId, { ...order, dailyNumber });
+    const stockAlerts = stockAlertsOf(stockLevels);
+    if (stockAlerts.length > 0) this.ordersGateway.emitStockAlerts(restaurantId, stockAlerts);
 
     // 6. Plan B por WhatsApp: si el cliente cierra el navegador, conserva el link de pago.
     // El link solo va con la pasarela encendida; si no se pudo generar, solo se confirma la recepción.
@@ -438,7 +459,10 @@ export class OrdersService {
         throw new BadRequestException('estimatedMinutes debe ser un número entero entre 1 y 240');
       }
     }
-    await this.findOne(orderId, user);
+    const current = await this.findOne(orderId, user);
+
+    // 0. Stock diario: cancelar devuelve las unidades; reactivar un cancelado las vuelve a descontar
+    const stockLevels = await this.syncStockForStatus(current, status as OrderStatus);
 
     // 1. Actualizar en Prisma
     const updatedOrder = await this.prisma.order.update({
@@ -457,6 +481,8 @@ export class OrdersService {
     // 2. Emitir evento WebSocket para que la tarjeta se mueva en el Kanban del frontend
     const response = await this.toOrderResponse(updatedOrder);
     this.ordersGateway.emitOrderStatusUpdated(updatedOrder.restaurantId, response);
+    const stockAlerts = stockAlertsOf(stockLevels);
+    if (stockAlerts.length > 0) this.ordersGateway.emitStockAlerts(updatedOrder.restaurantId, stockAlerts);
 
     // 3. Notificar al cliente por WhatsApp según el nuevo estado (en segundo plano: no frena al KDS)
     const mensajeCliente = this.buildStatusMessage(status as OrderStatus, minutes, updatedOrder.orderType);
@@ -473,6 +499,7 @@ export class OrdersService {
     }
 
     const existingOrder = await this.findOne(id, user);
+    if (updateOrderDto.status) await this.syncStockForStatus(existingOrder, updateOrderDto.status);
 
     const updatedOrder = await this.prisma.order.update({
       where: { id },
@@ -509,10 +536,67 @@ export class OrdersService {
   }
 
   async remove(id: string, user: TenantUser) {
-    await this.findOne(id, user);
+    const order = await this.findOne(id, user);
+    // Borrar un pedido activo libera sus unidades (no se vendieron); entregado o cancelado, no
+    const active = order.status !== OrderStatus.CANCELLED && order.status !== OrderStatus.DELIVERED;
+    if (active && order.items?.some((item) => item.stockReserved)) {
+      return await this.prisma.$transaction(async (tx) => {
+        await releaseStock(tx, id, order.items);
+        return tx.order.delete({ where: { id } });
+      });
+    }
     return await this.prisma.order.delete({
       where: { id },
     });
+  }
+
+  /**
+   * Stock diario al cambiar de estado, sin dobles conteos aunque lleguen dos clics a la vez:
+   * - a CANCELLED: el cambio se hace con UPDATE ... WHERE status <> CANCELLED y solo quien lo logra
+   *   devuelve las unidades de las líneas que las descontaron;
+   * - de CANCELLED a otro estado: vuelve a descontarlas (si ya no alcanzan, 409 OUT_OF_STOCK y el
+   *   pedido sigue cancelado).
+   * Sin productos de stock diario no hace nada. Devuelve el nivel de los productos descontados.
+   */
+  private async syncStockForStatus(
+    order: { id: string; restaurantId: string; status: OrderStatus; items?: Array<{ menuItemId: string; quantity: number; stockReserved?: boolean; menuItem?: { trackStock?: boolean } | null }> },
+    next: OrderStatus,
+  ): Promise<StockLevel[]> {
+    const items = order.items ?? [];
+    if (next === OrderStatus.CANCELLED && order.status !== OrderStatus.CANCELLED && items.some((item) => item.stockReserved)) {
+      await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.order.updateMany({
+          where: { id: order.id, status: { not: OrderStatus.CANCELLED } },
+          data: { status: OrderStatus.CANCELLED },
+        });
+        if (count === 0) return;
+        const lines = await tx.orderItem.findMany({
+          where: { orderId: order.id },
+          select: { menuItemId: true, quantity: true, stockReserved: true },
+        });
+        await releaseStock(tx, order.id, lines);
+      });
+      return [];
+    }
+    if (order.status === OrderStatus.CANCELLED && next !== OrderStatus.CANCELLED && items.some((item) => item.menuItem?.trackStock)) {
+      return await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.order.updateMany({
+          where: { id: order.id, status: OrderStatus.CANCELLED },
+          data: { status: next },
+        });
+        if (count === 0) return [];
+        const lines = await tx.orderItem.findMany({ where: { orderId: order.id }, select: { menuItemId: true, quantity: true } });
+        const { reservedIds, levels } = await reserveStock(tx, order.restaurantId, lines);
+        if (reservedIds.size > 0) {
+          await tx.orderItem.updateMany({
+            where: { orderId: order.id, menuItemId: { in: [...reservedIds] } },
+            data: { stockReserved: true },
+          });
+        }
+        return levels;
+      });
+    }
+    return [];
   }
 
   /** Quita las credenciales de Meta del restaurante incluido y agrega el turno del día */
@@ -792,6 +876,30 @@ export class OrdersService {
       }),
     ]);
     return computeSalesMetrics(orders, products, days, range);
+  }
+
+  /**
+   * Comanda / ticket del pedido (impresión térmica 58/80 mm): datos del local, sede, turno, cliente,
+   * productos, notas y totales. La cocina lo recibe sin importes, igual que en el KDS.
+   */
+  async receipt(orderId: string, user: TenantUser): Promise<Receipt> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        items: { include: { menuItem: { select: { name: true } } } },
+        restaurant: { select: { name: true, phone: true, address: true } },
+        branch: { select: { name: true, address: true } },
+      },
+    });
+    if (!order) throw new NotFoundException('Pedido no encontrado');
+    assertTenantAccess(user, order.restaurantId);
+    return buildReceipt(order, await dailyNumberOf(this.prisma, order), user.role !== Role.KITCHEN);
+  }
+
+  /** Comprobante PDF del pedido (archivo contable y respaldo interno; no es factura electrónica) */
+  async receiptPdf(orderId: string, user: TenantUser): Promise<{ buffer: Buffer; filename: string }> {
+    const receipt = await this.receipt(orderId, user);
+    return { buffer: renderReceiptPdf(receipt), filename: receiptFilename(receipt) };
   }
 
   async deliveryFeeOptions(user: TenantUser, requestedRestaurantId?: string) {

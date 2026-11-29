@@ -32,6 +32,9 @@ import { buildBranchQuestion, withBranchList } from './branch-choice';
 import { buildCategoryMenuMessage, findCategoryItems } from './category-menu';
 import { activeCompareAtPrice } from '../menu-items/menu-item-offer';
 import { resolveRecommendationMode } from '../restaurants/recommendation-mode';
+import { isSoldOutToday, reserveStock, stockAlertsOf, type StockLevel } from '../menu-items/stock';
+import { buildOutOfStockReply, lineShortages, outOfStockItemsOf, stockTag } from './stock-replies';
+import type { Prisma } from '@prisma/client';
 import { activeSessionHistory } from './chat-session';
 import { isHttpUrl, menuLinkReply, menuWebUrl, withMenuLink } from './menu-link';
 import { buildQuickReply, detectQuickIntent, hasPendingConfirmation } from './quick-replies';
@@ -665,9 +668,12 @@ export class MetaWhatsAppService {
     order: { id: string; restaurantId: string; total: number; notes: string | null },
     lines: OrderLine[],
     dailyNumber: number,
+    /** Algún producto controla unidades: se descuentan en la misma transacción (OUT_OF_STOCK si no alcanzan) */
+    tracksStock = false,
   ): Promise<number> {
     const extraNotes = lines.filter((l) => l.notes).map((l) => `${l.name}: ${l.notes}`);
-    const updated = await this.prisma.order.update({
+    let stockLevels: StockLevel[] = [];
+    const appendItems = (client: Prisma.TransactionClient, reservedIds: Set<string>) => client.order.update({
       where: { id: order.id },
       data: {
         subtotal: { increment: orderTotal(lines) },
@@ -676,12 +682,27 @@ export class MetaWhatsAppService {
           .filter(Boolean)
           .join('\n'),
         items: {
-          create: lines.map(({ menuItemId, quantity, unitPrice, subtotal }) => ({ menuItemId, quantity, unitPrice, subtotal })),
+          create: lines.map(({ menuItemId, quantity, unitPrice, subtotal }) => ({
+            menuItemId,
+            quantity,
+            unitPrice,
+            subtotal,
+            ...(reservedIds.has(menuItemId) ? { stockReserved: true } : {}),
+          })),
         },
       },
       include: { items: { include: { menuItem: true } } },
     });
+    const updated = tracksStock
+      ? await this.prisma.$transaction(async (tx) => {
+          const reserved = await reserveStock(tx, order.restaurantId, lines);
+          stockLevels = reserved.levels;
+          return appendItems(tx, reserved.reservedIds);
+        })
+      : await appendItems(this.prisma, new Set());
     this.ordersGateway.emitOrderUpdated(order.restaurantId, { ...updated, dailyNumber });
+    const stockAlerts = stockAlertsOf(stockLevels);
+    if (stockAlerts.length > 0) this.ordersGateway.emitStockAlerts(order.restaurantId, stockAlerts);
     this.logger.log(`➕ Adición al pedido ${order.id} (turno ${formatDailyNumber(dailyNumber)}): nuevo total $${updated.total}`);
     return updated.total;
   }
@@ -1078,7 +1099,8 @@ export class MetaWhatsAppService {
         .map((i) => {
           // Oferta vigente: la IA puede mencionarla (el precio que cobra siempre es Precio)
           const before = activeCompareAtPrice(i);
-          return `ID: ${i.id} | Categoría: ${i.category?.name ?? '-'} | Nombre: ${i.name} | Precio: ${i.price}${before !== null ? ` | Oferta (antes ${before})` : ''}`;
+          // Stock diario: "AGOTADO HOY" o "Quedan N" (sin control de unidades, nada)
+          return `ID: ${i.id} | Categoría: ${i.category?.name ?? '-'} | Nombre: ${i.name} | Precio: ${i.price}${before !== null ? ` | Oferta (antes ${before})` : ''}${stockTag(i)}`;
         })
         .join('\n');
 
@@ -1150,7 +1172,7 @@ export class MetaWhatsAppService {
           ? {
               recommendation: {
                 mode: resolveRecommendationMode(restaurant.recommendationMode),
-                recommended: menuItems.filter((item) => item.isRecommended).map((item) => item.name),
+                recommended: menuItems.filter((item) => item.isRecommended && !isSoldOutToday(item)).map((item) => item.name),
               },
             }
           : {}),
@@ -1236,9 +1258,14 @@ export class MetaWhatsAppService {
           }
         }
 
+        const addOnShortages = addOnTarget ? lineShortages(addOnLines, menuItems) : [];
         if (addOnTarget && addOnLines.length > 0) {
-          if (aiResult.customerConfirmed) {
-            const newTotal = await this.appendItemsToOrder(addOnTarget.order, addOnLines, addOnTarget.dailyNumber);
+          if (addOnShortages.length > 0 && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
+            // Stock diario: lo que quiere agregar se agotó (o no alcanza): alternativa, sin sumar nada
+            finalResponse = buildOutOfStockReply(addOnShortages, menuItems);
+          } else if (aiResult.customerConfirmed) {
+            const tracksStock = addOnLines.some((line) => menuItems.find((m) => m.id === line.menuItemId)?.trackStock);
+            const newTotal = await this.appendItemsToOrder(addOnTarget.order, addOnLines, addOnTarget.dailyNumber, tracksStock);
             finalResponse = buildAddOnRegisteredMessage(addOnLines, addOnTarget.dailyNumber, newTotal);
           } else if (aiResult.readyToConfirm) {
             finalResponse = `${aiResult.responseToUser}\n\n${buildAddOnConfirmationMessage(addOnLines, addOnTarget.dailyNumber)}`.trim();
@@ -1265,7 +1292,13 @@ export class MetaWhatsAppService {
           // confirma al cliente). Sin cálculo por zonas, distancia ni geocodificación.
           const delivery = initialDeliveryFee(toPrismaOrderType(aiResult), restaurant);
 
-          if (missingPaymentMethod && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
+          // Stock diario: un producto agotado (o más unidades de las que quedan) nunca se resume ni se
+          // registra; se ofrecen 1 o 2 opciones disponibles de la misma categoría
+          const shortages = lineShortages(lines, menuItems);
+
+          if (shortages.length > 0 && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
+            finalResponse = buildOutOfStockReply(shortages, menuItems);
+          } else if (missingPaymentMethod && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
             // 6.0. La IA dio el pedido por listo sin el método de pago: se pregunta antes del resumen
             finalResponse = withPaymentMethodQuestion(aiResult, aiResult.responseToUser);
           } else if (missingBranch && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
@@ -1307,7 +1340,11 @@ export class MetaWhatsAppService {
                 requestedBranchId: chosenBranch?.id,
                 branches,
               });
-              const newOrder = await this.prisma.order.create({
+              // Con productos de stock diario, el pedido y el descuento de unidades van en una transacción
+              // (si otro pedido se llevó las últimas, se lanza OUT_OF_STOCK y lo atiende el catch del paso 6)
+              const tracksStock = lines.some((line) => menuItems.find((m) => m.id === line.menuItemId)?.trackStock);
+              let stockLevels: StockLevel[] = [];
+              const createOrder = (client: Prisma.TransactionClient, reservedIds: Set<string>) => client.order.create({
                 data: {
                   restaurantId: restaurant.id,
                   ...(branchId ? { branchId } : {}),
@@ -1335,11 +1372,19 @@ export class MetaWhatsAppService {
                       quantity,
                       unitPrice,
                       subtotal,
+                      ...(reservedIds.has(menuItemId) ? { stockReserved: true } : {}),
                     })),
                   },
                 },
                 include: { items: { include: { menuItem: true } } },
               });
+              const newOrder = tracksStock
+                ? await this.prisma.$transaction(async (tx) => {
+                    const reserved = await reserveStock(tx, restaurant.id, lines);
+                    stockLevels = reserved.levels;
+                    return createOrder(tx, reserved.reservedIds);
+                  })
+                : await createOrder(this.prisma, new Set());
 
               this.logger.log(`✅ Orden confirmada y guardada en BD: ${newOrder.id} (${newOrder.orderType}, $${total})`);
 
@@ -1348,6 +1393,8 @@ export class MetaWhatsAppService {
 
               // Emitir el evento por WebSocket al KDS (Kitchen Display System)
               this.ordersGateway.emitNewOrder(restaurant.id, { ...newOrder, dailyNumber });
+              const stockAlerts = stockAlertsOf(stockLevels);
+              if (stockAlerts.length > 0) this.ordersGateway.emitStockAlerts(restaurant.id, stockAlerts);
 
               finalResponse = `${aiResult.responseToUser}\n\n${buildRegisteredMessage(aiResult, dailyNumber, chosenBranch?.name, deliveryFeePending)}`.trim();
 
@@ -1370,8 +1417,15 @@ export class MetaWhatsAppService {
           // 6.3. Si faltan datos, la respuesta de la IA ya está pidiendo lo que falta
         }
       } catch (error: any) {
-        this.logger.error(`❌ Error armando el pedido de ${senderNumber}: ${error?.message || error}`, error?.stack);
-        finalResponse = aiResult.responseToUser?.trim() || AI_FALLBACK_REPLY;
+        // Las últimas unidades se las llevó otro pedido justo ahora: se ofrece una alternativa
+        const soldOut = outOfStockItemsOf(error);
+        if (soldOut) {
+          this.logger.warn(`📦 Pedido de ${senderNumber} sin stock suficiente: ${soldOut.map((s) => s.name).join(', ')}`);
+          finalResponse = buildOutOfStockReply(soldOut, menuItems);
+        } else {
+          this.logger.error(`❌ Error armando el pedido de ${senderNumber}: ${error?.message || error}`, error?.stack);
+          finalResponse = aiResult.responseToUser?.trim() || AI_FALLBACK_REPLY;
+        }
       }
       if (!finalResponse?.trim()) finalResponse = AI_FALLBACK_REPLY;
       // La IA preguntó la sede sin mostrar todas con su dirección: se agrega la lista
@@ -1380,7 +1434,10 @@ export class MetaWhatsAppService {
       // 6.5. "¿Qué hamburguesas tienen?": listado de esa categoría con precios y ofertas de la BD (la IA
       //      nunca escribe precios) y el enlace a la carta web al final
       if (aiResult.menuCategory) {
-        const match = findCategoryItems(menuItems, aiResult.menuCategory);
+        const match = findCategoryItems(
+          menuItems.filter((item) => !isSoldOutToday(item)),
+          aiResult.menuCategory,
+        );
         const listing = match ? buildCategoryMenuMessage(match.category, match.items, menuWebUrl(restaurant)) : null;
         if (listing) finalResponse = `${finalResponse.trim()}\n\n${listing}`.trim();
       }

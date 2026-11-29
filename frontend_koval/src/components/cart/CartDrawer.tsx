@@ -292,6 +292,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           );
           return;
         }
+        // Stock diario: se acabaron unidades mientras el cliente pedía. Se ajusta a lo que queda (o se
+        // quita si ya no hay) y el cliente reconfirma
+        if (errorData.code === 'OUT_OF_STOCK' && Array.isArray(errorData.items)) {
+          const shortages: Array<{ menuItemId: string; name: string; available: number }> = errorData.items;
+          for (const shortage of shortages) updateQuantity(shortage.menuItemId, shortage.available);
+          setRemovedNotice(
+            shortages
+              .map((s) => (s.available > 0 ? `De ${s.name} solo quedan ${s.available}: ajustamos la cantidad.` : `${s.name} se agotó por hoy y lo quitamos.`))
+              .join(' ') + ' Revisa tu pedido y vuelve a confirmar.',
+          );
+          return;
+        }
         // La sede elegida se desactivó mientras el cliente pedía: se recargan las sedes y elige otra
         if (errorData.code === 'BRANCH_UNAVAILABLE') {
           setChosenBranchId(null);
@@ -582,7 +594,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             <button
                               type="button"
                               onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                              className="h-6 w-6 rounded flex items-center justify-center text-xs font-bold text-sf-muted hover:text-sf-text hover:bg-sf-border/60 transition"
+                              // Stock diario: no deja pasar de las unidades que quedan hoy
+                              disabled={typeof item.maxQuantity === 'number' && item.quantity >= item.maxQuantity}
+                              aria-label={`Agregar otra unidad de ${item.name}`}
+                              className="h-6 w-6 rounded flex items-center justify-center text-xs font-bold text-sf-muted hover:text-sf-text hover:bg-sf-border/60 transition disabled:opacity-40 disabled:hover:bg-transparent"
                             >
                               +
                             </button>

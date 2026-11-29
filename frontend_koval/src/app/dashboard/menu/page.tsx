@@ -6,6 +6,8 @@ import { useAuth } from '@/context/AuthContext';
 import { Camera, ImageIcon, Search, Sparkles, X } from 'lucide-react';
 import MenuImportModal from '@/components/menu/MenuImportModal';
 import { OfferFields, compareAtPriceError } from '@/components/menu/OfferFields';
+import { DEFAULT_LOW_STOCK_THRESHOLD, StockFormFields, StockQuickControls, stockFormError, type StockFields } from '@/components/menu/StockControls';
+import { STOCK_ALERT_EVENT } from '@/components/chats/ChatAttentionNotifier';
 import {
   DISH_IMAGE_TYPES,
   DishImageField,
@@ -26,6 +28,10 @@ interface MenuItem {
   compareAtPrice?: number | null;
   /** El asistente de WhatsApp puede sugerirlo */
   isRecommended?: boolean;
+  /** Stock diario por unidades */
+  trackStock?: boolean;
+  stockQuantity?: number | null;
+  lowStockThreshold?: number;
   imageUrl?: string;
   isAvailable?: boolean;
   categoryId: string;
@@ -89,6 +95,9 @@ export default function MenuManagementPage() {
   const [dishPrice, setDishPrice] = useState<number | ''>('');
   const [dishCompareAt, setDishCompareAt] = useState<number | ''>('');
   const [dishRecommended, setDishRecommended] = useState(false);
+  const [dishTrackStock, setDishTrackStock] = useState(false);
+  const [dishStock, setDishStock] = useState<number | ''>('');
+  const [dishThreshold, setDishThreshold] = useState<number | ''>(DEFAULT_LOW_STOCK_THRESHOLD);
   const [dishCategoryId, setDishCategoryId] = useState('');
   const [dishImage, setDishImage] = useState<DishImageValue>(EMPTY_DISH_IMAGE);
   const [isSubmittingDish, setIsSubmittingDish] = useState(false);
@@ -101,6 +110,9 @@ export default function MenuManagementPage() {
   const [editPrice, setEditPrice] = useState<number | ''>('');
   const [editCompareAt, setEditCompareAt] = useState<number | ''>('');
   const [editRecommended, setEditRecommended] = useState(false);
+  const [editTrackStock, setEditTrackStock] = useState(false);
+  const [editStock, setEditStock] = useState<number | ''>('');
+  const [editThreshold, setEditThreshold] = useState<number | ''>(DEFAULT_LOW_STOCK_THRESHOLD);
   const [editCategoryId, setEditCategoryId] = useState('');
   const [editIsAvailable, setEditIsAvailable] = useState<boolean>(true);
   const [editImage, setEditImage] = useState<DishImageValue>(EMPTY_DISH_IMAGE);
@@ -233,6 +245,11 @@ export default function MenuManagementPage() {
       setDishMsg({ type: 'error', text: dishOfferError });
       return;
     }
+    const dishStockError = stockFormError(dishTrackStock, dishStock, dishThreshold);
+    if (dishStockError) {
+      setDishMsg({ type: 'error', text: dishStockError });
+      return;
+    }
     const dishImageError = validateDishImage(dishImage);
     if (dishImageError) {
       setDishMsg({ type: 'error', text: dishImageError });
@@ -256,6 +273,13 @@ export default function MenuManagementPage() {
         price: Number(dishPrice),
         ...(dishCompareAt !== '' ? { compareAtPrice: Number(dishCompareAt) } : {}),
         isRecommended: dishRecommended,
+        ...(dishTrackStock
+          ? {
+              trackStock: true,
+              stockQuantity: Number(dishStock),
+              lowStockThreshold: dishThreshold === '' ? DEFAULT_LOW_STOCK_THRESHOLD : Number(dishThreshold),
+            }
+          : {}),
         categoryId: dishCategoryId,
         restaurantId,
         // "Pegar Enlace": la URL se guarda tal cual, sin pasar por /uploads
@@ -295,6 +319,9 @@ export default function MenuManagementPage() {
       setDishPrice('');
       setDishCompareAt('');
       setDishRecommended(false);
+      setDishTrackStock(false);
+      setDishStock('');
+      setDishThreshold(DEFAULT_LOW_STOCK_THRESHOLD);
       setDishImage(EMPTY_DISH_IMAGE);
 
       await fetchCategories(false);
@@ -400,6 +427,26 @@ export default function MenuManagementPage() {
     }
   };
 
+  /** Refleja en la lista el stock que devolvió PATCH /menu-items/:id/stock */
+  const applyStockUpdate = (updated: StockFields) =>
+    setCategories((prev) =>
+      prev.map((cat) => ({
+        ...cat,
+        items: (cat.items ?? []).map((i) =>
+          i.id === updated.id
+            ? { ...i, trackStock: updated.trackStock, stockQuantity: updated.stockQuantity, lowStockThreshold: updated.lowStockThreshold }
+            : i,
+        ),
+      })),
+    );
+
+  // Un pedido dejó un producto con pocas unidades o agotado: la lista se pone al día
+  useEffect(() => {
+    const onStockAlert = () => void fetchCategories(false);
+    window.addEventListener(STOCK_ALERT_EVENT, onStockAlert);
+    return () => window.removeEventListener(STOCK_ALERT_EVENT, onStockAlert);
+  }, [fetchCategories]);
+
   // Manejador: Abrir Modal de Edición
   const openEditModal = (item: MenuItem) => {
     setEditingItem(item);
@@ -408,6 +455,9 @@ export default function MenuManagementPage() {
     setEditPrice(item.price);
     setEditCompareAt(typeof item.compareAtPrice === 'number' ? item.compareAtPrice : '');
     setEditRecommended(Boolean(item.isRecommended));
+    setEditTrackStock(Boolean(item.trackStock));
+    setEditStock(typeof item.stockQuantity === 'number' ? item.stockQuantity : '');
+    setEditThreshold(item.lowStockThreshold ?? DEFAULT_LOW_STOCK_THRESHOLD);
     setEditCategoryId(item.categoryId);
     setEditIsAvailable(item.isAvailable ?? true);
     setEditImage(dishImageFrom(item.imageUrl));
@@ -432,6 +482,11 @@ export default function MenuManagementPage() {
       setEditError(editOfferError);
       return;
     }
+    const editStockError = stockFormError(editTrackStock, editStock, editThreshold);
+    if (editStockError) {
+      setEditError(editStockError);
+      return;
+    }
     const editImageError = validateDishImage(editImage);
     if (editImageError) {
       setEditError(editImageError);
@@ -449,6 +504,13 @@ export default function MenuManagementPage() {
         // Vacío quita la oferta
         compareAtPrice: editCompareAt === '' ? null : Number(editCompareAt),
         isRecommended: editRecommended,
+        trackStock: editTrackStock,
+        ...(editTrackStock
+          ? {
+              stockQuantity: Number(editStock),
+              lowStockThreshold: editThreshold === '' ? DEFAULT_LOW_STOCK_THRESHOLD : Number(editThreshold),
+            }
+          : {}),
         categoryId: editCategoryId,
         isAvailable: editIsAvailable,
       };
@@ -971,6 +1033,16 @@ export default function MenuManagementPage() {
                   disabled={isSubmittingDish}
                 />
 
+                <StockFormFields
+                  trackStock={dishTrackStock}
+                  onTrackStockChange={setDishTrackStock}
+                  quantity={dishStock}
+                  onQuantityChange={setDishStock}
+                  threshold={dishThreshold}
+                  onThresholdChange={setDishThreshold}
+                  disabled={isSubmittingDish}
+                />
+
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1.5">
                     Descripción (Opcional)
@@ -1309,6 +1381,9 @@ export default function MenuManagementPage() {
                                 )}
                               </div>
 
+                              {/* Stock del día en un toque (sin abrir el formulario) */}
+                              <StockQuickControls item={item} token={token} onUpdated={applyStockUpdate} />
+
                               {item.description && (
                                 <p className="text-xs text-slate-400 leading-relaxed max-w-md">
                                   {item.description}
@@ -1509,6 +1584,16 @@ export default function MenuManagementPage() {
                 onCompareAtChange={setEditCompareAt}
                 recommended={editRecommended}
                 onRecommendedChange={setEditRecommended}
+                disabled={isSubmittingEdit}
+              />
+
+              <StockFormFields
+                trackStock={editTrackStock}
+                onTrackStockChange={setEditTrackStock}
+                quantity={editStock}
+                onQuantityChange={setEditStock}
+                threshold={editThreshold}
+                onThresholdChange={setEditThreshold}
                 disabled={isSubmittingEdit}
               />
 

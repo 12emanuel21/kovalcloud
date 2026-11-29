@@ -183,6 +183,22 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   /**
+   * Stock diario: un producto quedó con pocas unidades (product_low_stock) o agotado
+   * (product_out_of_stock). Va a la sala del restaurante (dashboard / Kanban del dueño).
+   */
+  emitStockAlerts(
+    restaurantId: string,
+    alerts: Array<{ menuItemId: string; name: string; stockQuantity: number; lowStockThreshold: number; status: 'OUT_OF_STOCK' | 'LOW_STOCK' }>,
+  ) {
+    if (!this.server) return;
+    for (const alert of alerts) {
+      const event = alert.status === 'OUT_OF_STOCK' ? 'product_out_of_stock' : 'product_low_stock';
+      this.logger.log(`📦 Emitiendo evento [${event}] (${alert.name}: ${alert.stockQuantity}) a sala restaurant_${restaurantId}`);
+      this.server.to(`restaurant_${restaurantId}`).emit(event, { restaurantId, ...alert });
+    }
+  }
+
+  /**
    * Chat que necesita a una persona (protocolo anti-tóxico o reclamo): la IA ya se pausó sola. Va solo
    * a la sala del restaurante (dueño/caja, Inbox); la cocina no lo recibe.
    */

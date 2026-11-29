@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useAuth } from '@/context/AuthContext';
+import { downloadOrderPdf, openOrderTicket } from '@/lib/order-documents';
 import { X } from 'lucide-react';
 import { orderNumberLabel } from '@/lib/order-number';
 import { formatCustomerPhone } from '@/lib/customer-phone';
@@ -86,6 +88,10 @@ export default function OrderDetailModal({
   branchName?: string | null;
   onClose: () => void;
 }) {
+  const { token } = useAuth();
+  const [downloading, setDownloading] = useState(false);
+  const [docError, setDocError] = useState<string | null>(null);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -178,6 +184,40 @@ export default function OrderDetailModal({
               </div>
             )}
           </dl>
+        </div>
+
+        {/* Comanda térmica y comprobante interno (no son factura electrónica) */}
+        <div className="space-y-2 border-t border-slate-800 px-5 py-3">
+          {docError && <p className="text-xs text-rose-300">{docError}</p>}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              onClick={() => openOrderTicket(order.id)}
+              className="flex min-h-11 flex-1 items-center justify-center rounded-xl border border-slate-700 px-3 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800"
+            >
+              🖨️ Imprimir Comanda / Ticket
+            </button>
+            {showMoney && (
+              <button
+                type="button"
+                disabled={downloading}
+                onClick={async () => {
+                  setDownloading(true);
+                  setDocError(null);
+                  try {
+                    await downloadOrderPdf(order.id, token);
+                  } catch (err) {
+                    setDocError(err instanceof Error ? err.message : 'No se pudo generar el comprobante PDF.');
+                  } finally {
+                    setDownloading(false);
+                  }
+                }}
+                className="flex min-h-11 flex-1 items-center justify-center rounded-xl border border-slate-700 px-3 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 disabled:opacity-60"
+              >
+                {downloading ? 'Generando...' : '📄 Descargar Comprobante PDF'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

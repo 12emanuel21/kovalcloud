@@ -7,6 +7,7 @@ import { MenuItemsService } from './menu-items.service';
 import { CreateMenuItemDto } from './dto/create-menu-item.dto';
 import { UpdateMenuItemDto } from './dto/update-menu-item.dto';
 import { ToggleAvailabilityDto } from './dto/toggle-availability.dto';
+import { UpdateStockDto } from './dto/update-stock.dto';
 
 @Controller('menu-items')
 export class MenuItemsController {
@@ -44,6 +45,14 @@ export class MenuItemsController {
     @Body() dto: ToggleAvailabilityDto,
   ) {
     return this.menuItemsService.toggleAvailability(id, dto, user);
+  }
+
+  // Stock del día en un toque (dueño o cocina): cantidad, +1/-1, aviso de pocas unidades
+  @KitchenAccess()
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id/stock')
+  updateStock(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: UpdateStockDto) {
+    return this.menuItemsService.updateStock(id, dto, user);
   }
 
   @UseGuards(JwtAuthGuard)

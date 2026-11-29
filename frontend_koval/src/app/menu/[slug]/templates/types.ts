@@ -7,6 +7,9 @@ export interface MenuItem {
   price: number;
   /** Precio anterior (oferta): se muestra tachado solo si es mayor que price */
   compareAtPrice?: number | null;
+  /** Stock diario: unidades que quedan hoy (null = ilimitado). Sin unidades, isAvailable llega false */
+  stockQuantity?: number | null;
+  soldOutToday?: boolean;
   imageUrl?: string;
   isAvailable: boolean;
 }
