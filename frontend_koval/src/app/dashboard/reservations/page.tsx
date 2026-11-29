@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarDays, Check, Loader2, RefreshCw, Utensils, Wallet, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { usePlanFeatures } from '@/lib/plan-features';
+import { PlanLocked } from '@/components/plan/PlanLocked';
 import { formatCustomerPhone } from '@/lib/customer-phone';
 import { RESTAURANT_TIMEZONE } from '@/lib/business-hours';
 
@@ -114,6 +116,13 @@ async function apiErrorMessage(res: Response, fallback: string): Promise<string>
 
 /** Reservas de mesa: las por confirmar con Confirmar / Rechazar (avisa al cliente por WhatsApp) y las próximas */
 export default function ReservationsPage() {
+  const { has, ready } = usePlanFeatures();
+  if (!ready) return <div className="h-40 animate-pulse rounded-xl border border-slate-800 bg-slate-950" aria-label="Cargando" />;
+  if (!has('reservations')) return <PlanLocked feature="reservations" />;
+  return <ReservationsBoard />;
+}
+
+function ReservationsBoard() {
   const { token, restaurantId } = useAuth();
   const [reservations, setReservations] = useState<Reservation[] | null>(null);
   const [error, setError] = useState<string | null>(null);

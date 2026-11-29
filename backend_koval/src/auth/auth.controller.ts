@@ -1,3 +1,4 @@
+import { resolveFeatures, resolvePlanTier } from '../plans/plan-features';
 import {
   Controller,
   Post,
@@ -48,7 +49,9 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Get('profile')
   getProfile(@Request() req: AuthenticatedRequest) {
-    return req.user;
+    // Módulos habilitados por el plan del restaurante (el panel oculta los que no incluye)
+    const restaurant = (req.user as { restaurant?: { planTier?: unknown; enabledFeatures?: unknown } | null }).restaurant;
+    return restaurant ? { ...req.user, features: resolveFeatures(restaurant), planTier: resolvePlanTier(restaurant.planTier) } : req.user;
   }
 
   // Paso 1: secreto pendiente + QR (rechazado si el 2FA ya está activo)

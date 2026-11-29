@@ -30,6 +30,9 @@ export interface User {
   role: UserRole;
   isTwoFactorEnabled?: boolean;
   restaurant?: Restaurant | null;
+  /** Módulos del plan de su restaurante (GET /auth/profile); sin dato = todos habilitados */
+  features?: Partial<Record<string, boolean>>;
+  planTier?: string;
 }
 
 /** Restaurante que opera un SUPERADMIN en "Modo Dios" */

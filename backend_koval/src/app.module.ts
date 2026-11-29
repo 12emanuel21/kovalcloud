@@ -23,6 +23,9 @@ import { PaymentsModule } from './payments/payments.module';
 import { ReservationsModule } from './reservations/reservations.module';
 import { PromotionsModule } from './promotions/promotions.module';
 import { FeedbackModule } from './feedback/feedback.module';
+import { HealthModule } from './health/health.module';
+import { PlansModule } from './plans/plans.module';
+import { SuperadminModule } from './superadmin/superadmin.module';
 
 @Module({
   imports: [
@@ -57,6 +60,9 @@ import { FeedbackModule } from './feedback/feedback.module';
     ReservationsModule,
     PromotionsModule,
     FeedbackModule,
+    HealthModule,
+    PlansModule,
+    SuperadminModule,
   ],
   controllers: [AppController],
   providers: [AppService],

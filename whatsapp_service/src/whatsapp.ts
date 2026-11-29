@@ -11,7 +11,8 @@ import pino from 'pino';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
-import { IncomingMedia, notifySessionNumber, sendToNestjs, uploadMediaToNestjs } from './nestjsBridge';
+import { IncomingMedia, notifySessionNumber, notifySessionStatus, sendToNestjs, uploadMediaToNestjs } from './nestjsBridge';
+import { CONNECTED_REPORT, QR_REQUIRED_REPORT, SessionReportDeduper, closeReport, type SessionReport } from './sessionHealth';
 import { isDirectChatJid, isLidJid, learnFromOnWhatsApp, LID_PREFIX, LidStore, senderIdFor, type IncomingKey } from './lidResolver';
 import { isPermanentDisconnect, isStaleMessage, MAX_MESSAGE_AGE_MS, reconnectDelayMs } from './connectionPolicy';
 
@@ -120,6 +121,12 @@ export function getSessionInfo(restaurantId: string) {
   };
 }
 
+/** Estado de cada sesión hacia el backend (Radar del SuperAdmin), sin repetir el mismo estado */
+const statusReports = new SessionReportDeduper();
+function reportStatus(restaurantId: string, report: SessionReport | null) {
+  if (report && statusReports.shouldReport(restaurantId, report)) void notifySessionStatus(restaurantId, report);
+}
+
 export function listSessions() {
   return [...sessions.values()].map((s) => ({ restaurantId: s.restaurantId, status: s.status }));
 }
@@ -177,6 +184,7 @@ export async function connectToWhatsApp(restaurantId: string): Promise<Session> 
     if (qr) {
       session.qr = qr;
       session.status = 'QR_READY';
+      reportStatus(restaurantId, QR_REQUIRED_REPORT);
       console.log(`\n📱 ${tag} Nuevo código QR generado (visible en el Dashboard > WhatsApp):`);
       qrcode.generate(qr, { small: true });
     }
@@ -187,6 +195,15 @@ export async function connectToWhatsApp(restaurantId: string): Promise<Session> 
       session.status = 'DISCONNECTED';
 
       const statusCode = (lastDisconnect?.error as { output?: { statusCode?: number } })?.output?.statusCode;
+      // Radar del SuperAdmin: caída, QR pendiente o conexión inestable (los cortes cortos no alertan)
+      reportStatus(
+        restaurantId,
+        closeReport(statusCode, {
+          isPaired: Boolean(state.creds.me),
+          permanent: isPermanentDisconnect(statusCode),
+          reconnectAttempts: session.reconnectAttempts + 1,
+        }),
+      );
 
       if (statusCode === DisconnectReason.loggedOut) {
         clearReconnectTimer(session);
@@ -233,6 +250,8 @@ export async function connectToWhatsApp(restaurantId: string): Promise<Session> 
       session.reconnectAttempts = 0;
       session.qr = null;
       session.status = 'CONNECTED';
+      // Reconectada: el backend resuelve las alertas abiertas de este restaurante
+      reportStatus(restaurantId, CONNECTED_REPORT);
       session.user = sock.user || null;
       console.log(`✅ ${tag} Conexión a WhatsApp establecida: ${sock.user?.name || sock.user?.id || 'Bot KobePOS'}`);
       // El backend guarda el número real de la SIM: la carta pública dirige pedidos y chats a esta línea

@@ -1,3 +1,4 @@
+import { FeatureGuard, RequiresFeature } from '../plans/feature.guard';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -13,7 +14,8 @@ import { ConfirmReservationDto, CreateTableDto, RejectReservationDto, UpdateTabl
 
 /** Mesas del local con sus sillas (Ajustes > Mesas y reservas): OWNER o SUPERADMIN del local */
 @Controller('restaurants/:id/tables')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard, FeatureGuard)
+@RequiresFeature('reservations')
 @Roles(Role.OWNER, Role.SUPERADMIN)
 @TenantParam('id')
 export class TablesController {
@@ -42,7 +44,8 @@ export class TablesController {
 
 /** Reservas del local: lista y confirmar / rechazar (con aviso al cliente por WhatsApp) */
 @Controller('restaurants/:id/reservations')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard, FeatureGuard)
+@RequiresFeature('reservations')
 @Roles(Role.OWNER, Role.SUPERADMIN)
 @TenantParam('id')
 export class ReservationsController {
@@ -75,6 +78,8 @@ export class ReservationsController {
  * y la reserva con platos por puesto o para compartir (precios del menú, nunca del cliente).
  */
 @Controller('public/menu/:slug')
+@UseGuards(FeatureGuard)
+@RequiresFeature('reservations')
 export class PublicReservationsController {
   constructor(private readonly reservations: PublicReservationsService) {}
 

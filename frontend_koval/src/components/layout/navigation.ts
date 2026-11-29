@@ -1,3 +1,4 @@
+import type { Feature, FeatureMap } from '@/lib/plan-features';
 import {
   LayoutDashboard,
   SquareMenu,
@@ -18,6 +19,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Se abre en una pestaña nueva (pantallas completas fuera del dashboard) */
   external?: boolean;
+  /** Módulo del plan: sin él, la sección no aparece */
+  feature?: Feature;
 }
 
 /** Secciones visibles para el personal de cocina (el backend además les bloquea el resto) */
@@ -28,8 +31,9 @@ const KITCHEN_NAV_HREFS = ['/dashboard/orders', '/kitchen'];
  * `restaurantId` se usa para construir rutas que dependen del tenant (KDS).
  * Con `role` = KITCHEN solo quedan Pedidos y el Monitor KDS (sin Vista General ni Ajustes).
  */
-export function getNavItems(restaurantId?: string, role?: string): NavItem[] {
-  const items = getAllNavItems(restaurantId);
+export function getNavItems(restaurantId?: string, role?: string, features?: Partial<FeatureMap>): NavItem[] {
+  // Módulos fuera del plan del local: la sección no se muestra
+  const items = getAllNavItems(restaurantId).filter((item) => !item.feature || features?.[item.feature] !== false);
   if (role !== 'KITCHEN') return items;
   return items.filter((item) => KITCHEN_NAV_HREFS.some((href) => item.href.startsWith(href)));
 }
@@ -40,7 +44,7 @@ function getAllNavItems(restaurantId?: string): NavItem[] {
     { label: 'Gestión de Menú', href: '/dashboard/menu', icon: SquareMenu },
     { label: 'Pedidos', href: '/dashboard/orders', icon: ShoppingBag },
     { label: 'Chats', href: '/dashboard/chats', icon: MessagesSquare },
-    { label: 'Reservas', href: '/dashboard/reservations', icon: CalendarDays },
+    { label: 'Reservas', href: '/dashboard/reservations', icon: CalendarDays, feature: 'reservations' },
     { label: 'Códigos QR', href: '/dashboard/qr', icon: QrCode },
     {
       label: 'Monitor KDS',

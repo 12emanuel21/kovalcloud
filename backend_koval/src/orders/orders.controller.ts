@@ -1,3 +1,4 @@
+import { FeatureGuard, RequiresFeature } from '../plans/feature.guard';
 import { Res, StreamableFile, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { Role } from '@prisma/client';
@@ -79,7 +80,8 @@ export class OrdersController {
 
   // Métricas de ventas del dashboard (?days=7|30|90). Solo el panel del dueño: la cocina no ve importes.
   // Antes de ':id' para no confundirse.
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, FeatureGuard)
+  @RequiresFeature('analytics')
   @Get('metrics')
   salesMetrics(
     @CurrentUser() user: AuthenticatedUser,
@@ -99,14 +101,16 @@ export class OrdersController {
 
   // Comanda / ticket para la impresora térmica (la cocina, sin importes)
   @KitchenAccess()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, FeatureGuard)
+  @RequiresFeature('pdfTickets', 'order')
   @Get(':id/receipt')
   receipt(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.ordersService.receipt(id, user);
   }
 
   // Comprobante PDF (soporte interno, no es factura electrónica). Solo el panel del dueño.
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, FeatureGuard)
+  @RequiresFeature('pdfTickets', 'order')
   @Get(':id/receipt/pdf')
   async receiptPdf(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
     const { buffer, filename } = await this.ordersService.receiptPdf(id, user);

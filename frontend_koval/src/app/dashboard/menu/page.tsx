@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { usePlanFeatures } from '@/lib/plan-features';
 import { Camera, ImageIcon, Search, Sparkles, X } from 'lucide-react';
 import MenuImportModal from '@/components/menu/MenuImportModal';
 import { OfferFields, compareAtPriceError } from '@/components/menu/OfferFields';
@@ -76,6 +77,9 @@ const loadErrorMessage = (err: unknown) =>
 export default function MenuManagementPage() {
   const router = useRouter();
   const { restaurantId, token } = useAuth();
+  // Stock diario: solo si el plan del local lo incluye
+  const plan = usePlanFeatures();
+  const stockEnabled = plan.ready && plan.has('stockTracking');
   const [importOpen, setImportOpen] = useState(false);
 
   // Estados principales
@@ -1033,7 +1037,7 @@ export default function MenuManagementPage() {
                   disabled={isSubmittingDish}
                 />
 
-                <StockFormFields
+                {stockEnabled && <StockFormFields
                   trackStock={dishTrackStock}
                   onTrackStockChange={setDishTrackStock}
                   quantity={dishStock}
@@ -1041,7 +1045,7 @@ export default function MenuManagementPage() {
                   threshold={dishThreshold}
                   onThresholdChange={setDishThreshold}
                   disabled={isSubmittingDish}
-                />
+                />}
 
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1.5">
@@ -1386,7 +1390,7 @@ export default function MenuManagementPage() {
                               </div>
 
                               {/* Stock del día en un toque (sin abrir el formulario) */}
-                              <StockQuickControls item={item} token={token} onUpdated={applyStockUpdate} />
+                              {stockEnabled && <StockQuickControls item={item} token={token} onUpdated={applyStockUpdate} />}
 
                               {item.description && (
                                 <p className="text-xs text-slate-400 leading-relaxed max-w-md">
@@ -1591,7 +1595,7 @@ export default function MenuManagementPage() {
                 disabled={isSubmittingEdit}
               />
 
-              <StockFormFields
+              {stockEnabled && <StockFormFields
                 trackStock={editTrackStock}
                 onTrackStockChange={setEditTrackStock}
                 quantity={editStock}
@@ -1599,7 +1603,7 @@ export default function MenuManagementPage() {
                 threshold={editThreshold}
                 onThresholdChange={setEditThreshold}
                 disabled={isSubmittingEdit}
-              />
+              />}
 
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">

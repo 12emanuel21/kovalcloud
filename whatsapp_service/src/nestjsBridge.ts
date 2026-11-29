@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { LID_PREFIX } from './lidResolver';
+import type { SessionReport } from './sessionHealth';
 
 // Tu backend NestJS debe estar corriendo en el puerto 4000
 const NESTJS_WEBHOOK_URL = process.env.NESTJS_WEBHOOK_URL || 'http://localhost:4000/meta/webhook';
@@ -167,6 +168,42 @@ export async function notifySessionNumber(restaurantId: string, phoneNumber: str
                 `[NestJS Bridge Error] [${restaurantId}] No se pudo sincronizar el número (intento ${attempt}/${SESSION_SYNC_ATTEMPTS}): ${status ?? error.message}`,
             );
             // 4xx (clave o datos inválidos) no se arregla reintentando
+            if (status && status >= 400 && status < 500) return;
+            if (attempt < SESSION_SYNC_ATTEMPTS) await new Promise((r) => setTimeout(r, SESSION_SYNC_RETRY_MS * attempt));
+        }
+    }
+}
+
+/** Último reporte de estado por restaurante: uno nuevo cancela los reintentos de uno viejo */
+const sessionStatusSeq = new Map<string, number>();
+
+/**
+ * Estado de la sesión al backend (POST /internal/whatsapp/status) para el Radar de Catástrofes del
+ * SuperAdmin: caídas (logged out, 401, bloqueo), QR pendiente, conexión inestable y reconexión (que
+ * resuelve las alertas). Con reintentos; nunca lanza.
+ */
+export async function notifySessionStatus(restaurantId: string, report: SessionReport) {
+    const seq = (sessionStatusSeq.get(restaurantId) ?? 0) + 1;
+    sessionStatusSeq.set(restaurantId, seq);
+
+    for (let attempt = 1; attempt <= SESSION_SYNC_ATTEMPTS; attempt++) {
+        if (sessionStatusSeq.get(restaurantId) !== seq) return;
+        try {
+            await axios.post(
+                `${NESTJS_BASE_URL}/internal/whatsapp/status`,
+                { restaurantId, ...report },
+                {
+                    headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.INTERNAL_API_KEY || '' },
+                    timeout: 10000,
+                },
+            );
+            console.log(`[NestJS Bridge] [${restaurantId}] Estado de la sesión reportado: ${report.state}${report.code ? ` (${report.code})` : ''}`);
+            return;
+        } catch (error: any) {
+            const status = error?.response?.status;
+            console.error(
+                `[NestJS Bridge Error] [${restaurantId}] No se pudo reportar el estado (intento ${attempt}/${SESSION_SYNC_ATTEMPTS}): ${status ?? error.message}`,
+            );
             if (status && status >= 400 && status < 500) return;
             if (attempt < SESSION_SYNC_ATTEMPTS) await new Promise((r) => setTimeout(r, SESSION_SYNC_RETRY_MS * attempt));
         }

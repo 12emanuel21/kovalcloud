@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { usePlanFeatures, type Feature } from '@/lib/plan-features';
 import {
   Armchair,
   Bike,
@@ -40,6 +41,8 @@ interface SettingsTabDef {
   id: SettingsTab;
   label: string;
   icon: LucideIcon;
+  /** Módulo del plan: sin él, la pestaña no aparece */
+  feature?: Feature;
 }
 
 /**
@@ -63,9 +66,9 @@ export const SETTINGS_GROUPS: Array<{ label: string; hint: string; tabs: Setting
     tabs: [
       { id: 'repartidores', label: 'Domiciliarios y encuestas', icon: Bike },
       { id: 'equipo', label: 'Equipo de cocina', icon: ChefHat },
-      { id: 'sedes', label: 'Sedes', icon: Building2 },
-      { id: 'mesas', label: 'Mesas y reservas', icon: Armchair },
-      { id: 'promociones', label: 'Promociones', icon: Megaphone },
+      { id: 'sedes', label: 'Sedes', icon: Building2, feature: 'multiBranch' },
+      { id: 'mesas', label: 'Mesas y reservas', icon: Armchair, feature: 'reservations' },
+      { id: 'promociones', label: 'Promociones', icon: Megaphone, feature: 'promotions' },
     ],
   },
   {
@@ -103,8 +106,14 @@ export const settingsTabLabel = (tab: SettingsTab) => ALL_TABS.find((t) => t.id 
  * (11 secciones en pestañas horizontales no caben en un teléfono). Cada sección es un enlace real:
  * se puede compartir, abrir en otra pestaña y volver con el botón Atrás.
  */
+/** Módulo del plan al que pertenece una pestaña (si tiene) */
+export const settingsTabFeature = (tab: SettingsTab) => ALL_TABS.find((t) => t.id === tab)?.feature;
+
 export function SettingsNav({ active }: { active: SettingsTab }) {
   const router = useRouter();
+  const { has } = usePlanFeatures();
+  // Pestañas de módulos fuera del plan del local: no se muestran
+  const groups = SETTINGS_GROUPS.map((group) => ({ ...group, tabs: group.tabs.filter((tab) => !tab.feature || has(tab.feature)) }));
 
   return (
     <>
@@ -115,7 +124,7 @@ export function SettingsNav({ active }: { active: SettingsTab }) {
           onChange={(e) => router.push(settingsTabHref(e.target.value as SettingsTab), { scroll: false })}
           className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-3 text-sm font-semibold text-white outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
         >
-          {SETTINGS_GROUPS.map((group) => (
+          {groups.map((group) => (
             <optgroup key={group.label} label={group.label}>
               {group.tabs.map((tab) => (
                 <option key={tab.id} value={tab.id}>
@@ -128,7 +137,7 @@ export function SettingsNav({ active }: { active: SettingsTab }) {
       </label>
 
       <nav aria-label="Secciones de ajustes" className="hidden space-y-6 md:block">
-        {SETTINGS_GROUPS.map((group) => (
+        {groups.map((group) => (
           <div key={group.label}>
             <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">{group.label}</p>
             <p className="px-3 pb-2 text-[11px] text-slate-600">{group.hint}</p>

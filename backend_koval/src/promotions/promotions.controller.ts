@@ -1,3 +1,4 @@
+import { FeatureGuard, RequiresFeature } from '../plans/feature.guard';
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -10,7 +11,8 @@ import { CreatePromotionDto, UpdatePromotionDto } from './dto/promotion.dto';
 
 /** Promociones "gancho" del bot (Ajustes > Promociones): OWNER o SUPERADMIN del local */
 @Controller('restaurants/:id/promotions')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard, FeatureGuard)
+@RequiresFeature('promotions')
 @Roles(Role.OWNER, Role.SUPERADMIN)
 @TenantParam('id')
 export class PromotionsController {

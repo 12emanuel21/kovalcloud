@@ -22,6 +22,7 @@ import { businessDayStart, dailyNumberOf, formatDailyNumber, withDailyNumbers } 
 import { DispatchOrderDto } from './dto/dispatch-order.dto';
 import { buildCustomerDispatchMessage, buildDriverDispatchMessage } from './dispatch-messages';
 import { startDriverSurvey, type SurveyChannel } from '../feedback/feedback-flow';
+import { hasFeature } from '../plans/plan-features';
 import { normalizeDriverPhone } from '../drivers/drivers.service';
 import { buildOrdersWorkbook, exportFilename, resolveExportRange } from './orders-export';
 import { CustomersService } from '../customers/customers.service';
@@ -736,7 +737,12 @@ export class OrdersService {
     )
       .then(() =>
         startDriverSurvey(this.prisma, this.restaurantChannel(updatedOrder, 'repartidor'), {
-          restaurant: updatedOrder.restaurant,
+          restaurant: {
+            ...updatedOrder.restaurant,
+            // Encuesta: interruptor del local Y módulo incluido en su plan
+            satisfactionSurveyEnabled:
+              updatedOrder.restaurant.satisfactionSurveyEnabled === true && hasFeature(updatedOrder.restaurant, 'satisfactionSurvey'),
+          },
           order: { id: updatedOrder.id, dailyNumber: response.dailyNumber },
           driver,
         }),

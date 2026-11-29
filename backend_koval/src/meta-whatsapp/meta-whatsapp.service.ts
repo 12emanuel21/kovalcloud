@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { SystemHealthService } from '../health/system-health.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { syncWhatsAppBotNumber } from '../restaurants/whatsapp-bot-number';
 import { AiService, dayPartOf, type OrderIntent } from '../ai/ai.service';
@@ -40,6 +41,7 @@ import { isSoldOutToday, reserveStock, stockAlertsOf, type StockLevel } from '..
 import { buildOutOfStockReply, lineShortages, outOfStockItemsOf, stockTag } from './stock-replies';
 import type { Prisma } from '@prisma/client';
 import { CHAT_SESSION_TTL_MS, activeSessionHistory } from './chat-session';
+import { hasFeature, resolveFeatures } from '../plans/plan-features';
 import { handleDriverSurveyReply, parseDriverSurveyReply, type DriverSurveyReply } from '../feedback/feedback-flow';
 import { isHttpUrl, menuLinkReply, menuWebUrl, reserveWebUrl, withMenuLink } from './menu-link';
 import { buildQuickReply, detectQuickIntent, hasPendingConfirmation } from './quick-replies';
@@ -177,6 +179,8 @@ export class MetaWhatsAppService {
     private readonly aiService: AiService,
     private readonly ordersGateway: OrdersGateway,
     private readonly customers: CustomersService,
+    /** Radar de Catástrofes: token vencido, cuenta restringida o límites de Meta */
+    @Optional() private readonly health?: SystemHealthService,
   ) { }
 
   /**
@@ -188,9 +192,19 @@ export class MetaWhatsAppService {
     await this.recordChat(restaurantId, customerPhone, [{ role: CHAT_ROLE_MODEL, message }]);
   }
 
+  /** Resultado de un envío por Meta al Radar (falla de token/cuenta/límite o recuperación). Nunca lanza */
+  private reportMeta(phoneNumberId: string, failure: any) {
+    try {
+      if (failure) this.health?.metaFailure(phoneNumberId, failure?.error);
+      else this.health?.metaSuccess(phoneNumberId);
+    } catch {
+      // El radar nunca afecta el envío
+    }
+  }
+
   /** true si era la respuesta de un domiciliario a una encuesta (ya atendida). Nunca rompe el chat */
   private async handleDriverSurvey(
-    restaurant: { id: string; name: string; satisfactionSurveyEnabled?: boolean | null },
+    restaurant: { id: string; name: string; satisfactionSurveyEnabled?: boolean | null; planTier?: string | null; enabledFeatures?: unknown },
     senderNumber: string,
     reply: DriverSurveyReply,
     targetPhoneId: string,
@@ -202,7 +216,10 @@ export class MetaWhatsAppService {
         this.prisma,
         { sendText: (to, text) => this.sendTextMessage(targetPhoneId, targetToken, to, text, isBaileys) },
         {
-          restaurant,
+          restaurant: {
+            ...restaurant,
+            satisfactionSurveyEnabled: restaurant.satisfactionSurveyEnabled === true && hasFeature(restaurant, 'satisfactionSurvey'),
+          },
           senderPhone: senderNumber,
           reply,
           onCustomerMessage: (customerPhone, text) => this.recordBotMessage(restaurant.id, customerPhone, text),
@@ -295,6 +312,7 @@ export class MetaWhatsAppService {
       });
       const data = await response.json();
       if (!response.ok) this.logger.error(`❌ [Meta v22.0] Error enviando botones (${response.status}): ${JSON.stringify(data)}`);
+      this.reportMeta(phoneNumberId, response.ok ? null : data);
       return data;
     } catch (error: any) {
       this.logger.error(`❌ [Meta v22.0] Fallo enviando botones: ${error?.message || error}`);
@@ -363,8 +381,10 @@ export class MetaWhatsAppService {
         this.logger.error(
           `❌ [Meta v22.0] Error de entrega (${response.status}): ${JSON.stringify(data)}`,
         );
+        this.reportMeta(phoneNumberId, data);
         return data;
       }
+      this.reportMeta(phoneNumberId, null);
 
       this.logger.log(`✅ [Meta v22.0] Mensaje entregado exitosamente a Meta: ${JSON.stringify(data)}`);
       return data;
@@ -1219,9 +1239,11 @@ export class MetaWhatsAppService {
         this.logger.log(`🕒 Sesión nueva para [${senderNumber}]: más de 3 h sin mensajes, contexto anterior descartado`);
       }
 
+      // Módulos del plan del local (PRO / sin dato = todos): reservas, promociones y multisede
+      const planFeatures = resolveFeatures(restaurant);
       // Promociones "gancho" activas (Ajustes > Promociones): cada una se muestra una sola vez por
       // conversación (saludo, categoría o antes del "¿Confirmas?"). Si fallan, el chat sigue sin ellas
-      const promotions = await loadActivePromotions(this.prisma, restaurant.id);
+      const promotions = planFeatures.promotions ? await loadActivePromotions(this.prisma, restaurant.id) : [];
       const promotionCtx = {
         restaurantId: restaurant.id,
         customerPhone: senderNumber,
@@ -1237,7 +1259,7 @@ export class MetaWhatsAppService {
         const quickReply = withNotice(
           [
             buildQuickReply(quickIntent, restaurant.name, menuWebUrl(restaurant), dayPartOf(new Date()), {
-              reservationsEnabled: restaurant.reservationsEnabled === true,
+              reservationsEnabled: restaurant.reservationsEnabled === true && planFeatures.reservations,
             }),
             greetingPromo,
           ]
@@ -1265,13 +1287,15 @@ export class MetaWhatsAppService {
       //    reintento), se responde igual: el cliente nunca se queda sin respuesta
       // Multisede: con 2 o más sedes activas el cliente elige a cuál envía su pedido (domicilio,
       // recoger o reserva) viendo el nombre y la dirección de cada una. Con 0 o 1 no se pregunta.
-      const branches = await activeBranchesOf(this.prisma, restaurant.id);
+      // Sin el módulo Multisede: solo la sede principal (no se pregunta la sede)
+      const allBranches = await activeBranchesOf(this.prisma, restaurant.id);
+      const branches = planFeatures.multiBranch ? allBranches : allBranches.slice(0, 1);
       const multiBranch = branches.length > 1;
       // Instrucciones especiales del local (Ajustes > Perfil): van al final del prompt
       const customInstructions = restaurant.customInstructions?.trim() || null;
       // Reservas de mesa (Ajustes > Mesas y reservas): las mesas activas con sus sillas van al prompt.
       // La columna siempre existe; sin ella (registros viejos en memoria) la IA se llama como antes
-      const reservationsOn = restaurant.reservationsEnabled === true;
+      const reservationsOn = restaurant.reservationsEnabled === true && planFeatures.reservations;
       const reservationSettings =
         typeof restaurant.reservationsEnabled === 'boolean'
           ? {

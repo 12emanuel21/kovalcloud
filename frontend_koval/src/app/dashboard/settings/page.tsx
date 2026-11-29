@@ -19,7 +19,9 @@ import { BusinessHoursCard, EmergencyCloseCard } from './ScheduleCards';
 import { MenuAppearanceCard, MenuLinkCard } from './MenuAppearanceCards';
 import { WhatsAppConnectionCard } from './WhatsAppConnectionCard';
 import { WompiCard } from './WompiCard';
-import { SettingsCardHeader, SettingsNav, parseSettingsTab, settingsCardClass, settingsTabLabel, type SettingsTab } from './settings-ui';
+import { SettingsCardHeader, SettingsNav, parseSettingsTab, settingsCardClass, settingsTabFeature, settingsTabLabel, type SettingsTab } from './settings-ui';
+import { usePlanFeatures } from '@/lib/plan-features';
+import { PlanLocked } from '@/components/plan/PlanLocked';
 import { useRestaurantSettings, type RestaurantSettings } from './useRestaurantSettings';
 
 function SettingsLoader() {
@@ -48,8 +50,11 @@ export default function SettingsPage() {
 function SettingsScreen() {
   const tab = parseSettingsTab(useSearchParams().get('tab'));
   const { restaurant, loading, error, applySaved } = useRestaurantSettings();
+  const { has, ready: planReady } = usePlanFeatures();
+  const lockedFeature = settingsTabFeature(tab);
 
-  if (loading) return <SettingsLoader />;
+  // Una sección de un módulo espera a saber el plan (no se monta ni consulta si no lo incluye)
+  if (loading || (lockedFeature && !planReady)) return <SettingsLoader />;
 
   const planName = restaurant?.plan?.name;
 
@@ -71,7 +76,9 @@ function SettingsScreen() {
         </div>
 
         <section aria-label={settingsTabLabel(tab)} className="min-w-0 space-y-6">
-          {!restaurant ? (
+          {lockedFeature && !has(lockedFeature) ? (
+            <PlanLocked feature={lockedFeature} />
+          ) : !restaurant ? (
             <div role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-rose-300">
               {error ?? 'No se pudo cargar la configuración del restaurante.'}
             </div>
@@ -95,6 +102,7 @@ function SettingsSection({
   restaurant: RestaurantSettings;
   onSaved: (saved: Partial<RestaurantSettings>) => void;
 }) {
+  const showSurvey = usePlanFeatures().has('satisfactionSurvey');
   switch (tab) {
     case 'local':
       return (
@@ -124,7 +132,7 @@ function SettingsSection({
     case 'repartidores':
       return (
         <>
-          <SatisfactionSurveyCard restaurant={restaurant} onSaved={onSaved} />
+          {showSurvey && <SatisfactionSurveyCard restaurant={restaurant} onSaved={onSaved} />}
           <DriversSection />
         </>
       );

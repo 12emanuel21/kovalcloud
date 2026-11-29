@@ -1,4 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { SystemHealthService } from '../health/system-health.service';
+import { currentAiUsageContext } from './ai-usage-context';
 import { AiUsageService } from './ai-usage.service';
 import { generateObject, generateText, ModelMessage } from 'ai';
 import { google } from '@ai-sdk/google';
@@ -146,7 +148,11 @@ export class AiService {
   private readonly logger = new Logger(AiService.name);
 
   /** Registro de tokens/costo (opcional: sin él, p. ej. en tests, la IA funciona igual) */
-  constructor(@Optional() private readonly usage?: AiUsageService) {}
+  constructor(
+    @Optional() private readonly usage?: AiUsageService,
+    /** Radar de Catástrofes: cuota, saldo o clave de Gemini (no bloquea la respuesta) */
+    @Optional() private readonly health?: SystemHealthService,
+  ) {}
 
   /**
    * Llama a Gemini con la cadena de modelos (principal + respaldos): sin reintentos del SDK sobre
@@ -159,9 +165,21 @@ export class AiService {
   ): Promise<T> {
     // Cada respuesta exitosa deja su consumo (modelo que respondió, tokens y costo) sin esperar a la BD
     const tracked = async (modelId: string, abortSignal: AbortSignal) => {
-      const result = await call(google(modelId), abortSignal);
+      let result: T;
+      try {
+        result = await call(google(modelId), abortSignal);
+      } catch (error) {
+        // Cuota, saldo o clave: alerta en el Radar (el error sigue su curso: respaldo o mensaje de falla)
+        try {
+          this.health?.geminiFailure(modelId, error, currentAiUsageContext().restaurantId);
+        } catch {
+          // El radar nunca cambia el error original
+        }
+        throw error;
+      }
       try {
         this.usage?.record(modelId, label, result);
+        this.health?.geminiSuccess(modelId);
       } catch {
         // El registro de consumo nunca afecta la respuesta
       }

@@ -1,3 +1,4 @@
+import { FeatureGuard, RequiresFeature } from '../plans/feature.guard';
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { Role } from '@prisma/client';
@@ -28,7 +29,8 @@ export class PublicFeedbackController {
 
 /** Satisfacción del local (Dashboard): promedio de estrellas y últimos comentarios */
 @Controller('restaurants/:id/feedback')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard, FeatureGuard)
+@RequiresFeature('satisfactionSurvey')
 @Roles(Role.OWNER, Role.SUPERADMIN)
 @TenantParam('id')
 export class FeedbackController {

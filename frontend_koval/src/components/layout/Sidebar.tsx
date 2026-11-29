@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { ExternalLink, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { getNavItems, isNavItemActive } from './navigation';
+import { usePlanFeatures } from '@/lib/plan-features';
 import { homePathForRole } from '@/lib/roles';
 
 interface SidebarProps {
@@ -16,7 +17,8 @@ interface SidebarProps {
 export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps) {
   const pathname = usePathname();
   const { restaurant, restaurantId, user, isImpersonating } = useAuth();
-  const navItems = getNavItems(restaurantId, user?.role);
+  const { features } = usePlanFeatures();
+  const navItems = getNavItems(restaurantId, user?.role, features);
   // En Modo Dios el logo lleva al dashboard del local operado, no al panel /admin
   const homeHref = isImpersonating ? '/dashboard' : homePathForRole(user?.role);
   const restaurantSlug = restaurant?.slug;

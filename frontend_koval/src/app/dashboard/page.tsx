@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { usePlanFeatures } from '@/lib/plan-features';
 import { ExportOrdersButton } from '@/components/orders/ExportOrdersButton';
 import { orderNumberLabel } from '@/lib/order-number';
 import OrderDetailModal from '@/components/orders/OrderDetailModal';
@@ -163,6 +164,7 @@ function TableSkeletonRows() {
 
 export default function CommandCenterPage() {
   const { restaurantId, token } = useAuth();
+  const { has, ready: planReady } = usePlanFeatures();
   const [orders, setOrders] = useState<DashboardOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -381,10 +383,10 @@ export default function CommandCenterPage() {
       </section>
 
       {/* Ventas del periodo: ticket promedio, promedio diario, más y menos vendidos */}
-      {restaurantId && <SalesMetricsPanel restaurantId={restaurantId} token={token} refreshKey={metricsRefreshKey} />}
+      {restaurantId && planReady && has('analytics') && <SalesMetricsPanel restaurantId={restaurantId} token={token} refreshKey={metricsRefreshKey} />}
 
       {/* Encuestas de satisfacción: promedio de estrellas y últimos comentarios */}
-      {restaurantId && <SatisfactionPanel restaurantId={restaurantId} token={token} refreshKey={metricsRefreshKey} />}
+      {restaurantId && planReady && has('satisfactionSurvey') && <SatisfactionPanel restaurantId={restaurantId} token={token} refreshKey={metricsRefreshKey} />}
 
       {/* Últimos pedidos */}
       <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">

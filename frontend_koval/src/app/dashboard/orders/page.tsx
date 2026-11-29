@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { usePlanFeatures } from '@/lib/plan-features';
 import { ExportOrdersButton } from '@/components/orders/ExportOrdersButton';
 import { ShiftExtensionPanel } from '@/components/orders/ShiftExtensionPanel';
 import { io, Socket } from 'socket.io-client';
@@ -174,6 +175,8 @@ const quickActionClass =
 export default function OrdersPage() {
   const { restaurantId, token, logout, user } = useAuth();
   // La cocina imprime la comanda (sin importes); el comprobante PDF es del panel del dueño
+  // Comanda y comprobante PDF: módulo del plan (el PDF además solo para el panel del dueño)
+  const documentsEnabled = usePlanFeatures().has('pdfTickets');
   const canDownloadPdf = user?.role !== 'KITCHEN';
   const [pdfError, setPdfError] = useState<{ orderId: string; text: string } | null>(null);
 
@@ -754,6 +757,7 @@ export default function OrdersPage() {
         </div>
 
         {/* Comanda térmica y comprobante interno (no son factura electrónica) */}
+        {documentsEnabled && (
         <div className="flex gap-2 border-t border-slate-700/70 pt-2.5">
           <button
             type="button"
@@ -779,6 +783,7 @@ export default function OrdersPage() {
             </button>
           )}
         </div>
+        )}
         {pdfError?.orderId === order.id && <p className="text-[11px] text-rose-300">{pdfError.text}</p>}
       </div>
     );

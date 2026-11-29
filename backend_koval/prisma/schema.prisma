@@ -144,6 +144,12 @@ model Restaurant {
 
   planId String
   plan   Plan   @relation(fields: [planId], references: [id])
+  // Nivel comercial que decide qué módulos ve el local: PLUS | PRO | CUSTOM (PRO = todo habilitado).
+  // Va aparte de Plan (precio/suscripción) para no tocar la relación existente.
+  planTier        String @default("PRO")
+  // Overrides por módulo sobre los del nivel (null = los del nivel):
+  // { multiBranch, stockTracking, reservations, promotions, satisfactionSurvey, pdfTickets, analytics }
+  enabledFeatures Json?
 
   // Relaciones de la Fase 2 (Menú Digital)
   categories MenuCategory[]
@@ -163,6 +169,7 @@ model Restaurant {
   aiUsageLogs    AiUsageLog[]
   promotions     Promotion[]
   orderFeedbacks OrderFeedback[]
+  healthEvents   SystemHealthEvent[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -565,4 +572,28 @@ model OrderFeedback {
 
   @@index([restaurantId, status])
   @@index([driverId, status])
+}
+
+// Radar de Catástrofes del SuperAdmin: fallas críticas de servicios externos (sin bloquear el flujo).
+// Un mismo problema abierto (servicio + código + restaurante) se actualiza en vez de duplicarse; al
+// volver a funcionar el servicio se marca resuelto (resolvedAt).
+model SystemHealthEvent {
+  id           String      @id @default(uuid())
+  restaurantId String?
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  // GEMINI | BAILEYS | META_WHATSAPP | DATABASE
+  service      String
+  // WARNING | CRITICAL
+  severity     String
+  // 429_QUOTA, 402_BILLING, 403_INVALID_KEY, SESSION_DISCONNECTED, QR_REQUIRED, TOKEN_EXPIRED...
+  code         String
+  message      String
+  // Última vez que ocurrió y cuántas veces (mientras sigue abierto)
+  lastSeenAt   DateTime    @default(now())
+  occurrences  Int         @default(1)
+  resolvedAt   DateTime?
+  createdAt    DateTime    @default(now())
+
+  @@index([service, resolvedAt])
+  @@index([restaurantId, resolvedAt])
 }
