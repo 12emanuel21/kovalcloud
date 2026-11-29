@@ -45,6 +45,8 @@ export class LidStore {
   private readonly lidToPn = new Map<string, string>();
   /** identificador que conoce el backend (número o dígitos del LID) -> JID del chat */
   private readonly replyJids = new Map<string, string>();
+  /** Números cuyo LID ya se consultó en esta sesión (en memoria) */
+  private readonly lookedUp = new Set<string>();
 
   constructor(private readonly folder: string) {
     try {
@@ -70,6 +72,23 @@ export class LidStore {
     // El chat sigue siendo el LID: las respuestas al número real van a ese mismo chat
     if (!this.replyJids.has(pn)) this.replyJids.set(pn, lidJid);
     this.save();
+  }
+
+  /** ¿Ya se conoce el LID de este número? */
+  hasLidForPhone(phoneDigits: string): boolean {
+    for (const pn of this.lidToPn.values()) if (pn === phoneDigits) return true;
+    return false;
+  }
+
+  /**
+   * ¿Vale la pena preguntarle a WhatsApp el LID de este número? Una sola vez por número y sesión, y
+   * solo si aún no se conoce (así un número al que el bot escribe primero, como el del domiciliario,
+   * se reconoce aunque luego responda desde su LID).
+   */
+  shouldLookupLid(phoneDigits: string): boolean {
+    if (!/^\d{7,15}$/.test(phoneDigits) || this.hasLidForPhone(phoneDigits) || this.lookedUp.has(phoneDigits)) return false;
+    this.lookedUp.add(phoneDigits);
+    return true;
   }
 
   /** Recuerda a qué JID responder cuando el backend escriba a `id` */
@@ -135,4 +154,24 @@ export function senderIdFor(key: IncomingKey, store: LidStore): string | null {
   const user = jidUser(remoteJid);
   store.rememberReplyJid(user, remoteJid);
   return isLidJid(remoteJid) ? `${LID_PREFIX}${user}` : user;
+}
+
+/**
+ * Aprende los pares número <-> LID del resultado de sock.onWhatsApp(...) (Baileys 6.7: { jid, exists, lid }).
+ * Devuelve cuántos aprendió.
+ */
+export function learnFromOnWhatsApp(results: unknown, store: LidStore): number {
+  if (!Array.isArray(results)) return 0;
+  let learned = 0;
+  for (const result of results) {
+    const jid = typeof result?.jid === 'string' ? result.jid : null;
+    const rawLid = typeof result?.lid === 'string' ? result.lid : null;
+    if (!jid || !rawLid || !result?.exists) continue;
+    const lid = rawLid.includes('@') ? rawLid : `${rawLid}${LID_SUFFIX}`;
+    if (!isLidJid(lid) || !isPnJid(jid)) continue;
+    const before = store.phoneForLid(lid);
+    store.learn(lid, jid);
+    if (before !== jidUser(jid)) learned++;
+  }
+  return learned;
 }

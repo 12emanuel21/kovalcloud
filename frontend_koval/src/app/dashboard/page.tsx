@@ -25,6 +25,7 @@ import { ExportOrdersButton } from '@/components/orders/ExportOrdersButton';
 import { orderNumberLabel } from '@/lib/order-number';
 import OrderDetailModal from '@/components/orders/OrderDetailModal';
 import { SalesMetricsPanel } from '@/components/dashboard/SalesMetricsPanel';
+import { SatisfactionPanel } from '@/components/dashboard/SatisfactionPanel';
 import {
   computeMetrics,
   computeStatusSummary,
@@ -381,6 +382,9 @@ export default function CommandCenterPage() {
 
       {/* Ventas del periodo: ticket promedio, promedio diario, más y menos vendidos */}
       {restaurantId && <SalesMetricsPanel restaurantId={restaurantId} token={token} refreshKey={metricsRefreshKey} />}
+
+      {/* Encuestas de satisfacción: promedio de estrellas y últimos comentarios */}
+      {restaurantId && <SatisfactionPanel restaurantId={restaurantId} token={token} refreshKey={metricsRefreshKey} />}
 
       {/* Últimos pedidos */}
       <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">

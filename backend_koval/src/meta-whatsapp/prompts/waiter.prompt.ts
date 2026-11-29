@@ -257,6 +257,7 @@ export function buildReservationRule(settings: ReservationSettings | null | unde
 ## Regla 3.2 — Reservas de mesa
 - Hoy es ${settings.todayLabel}. Úsalo solo para calcular fechas ("mañana", "el viernes"); no lo menciones.
 - Para reservar necesitas la fecha (reservation.date en formato AAAA-MM-DD), la hora (reservation.time, ej. "8:00 pm"), cuántas personas (reservation.people) y el nombre (customerName). Si hay varias sedes, también la sede (Regla 3.1). Pide lo que falte en un solo mensaje, claro y con máximo 1 emoji.
+- Comida con la reserva (opcional): puedes anotar los platos para la mesa en items. Si el cliente quiere escoger lo que comerá cada persona (por puesto), pon sendReservationLink = true: el sistema le envía el formulario web de reserva, donde elige la mesa y el plato de cada persona. No escribas tú el enlace.
 ${tablesText}
 ${modeText}
 `;

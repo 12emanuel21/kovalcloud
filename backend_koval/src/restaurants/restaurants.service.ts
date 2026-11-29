@@ -370,6 +370,8 @@ export class RestaurantsService {
         recommendationMode: updateRestaurantDto.recommendationMode,
         reservationsEnabled: updateRestaurantDto.reservationsEnabled,
         reservationMode: updateRestaurantDto.reservationMode,
+        reservationDepositPercent: updateRestaurantDto.reservationDepositPercent,
+        satisfactionSurveyEnabled: updateRestaurantDto.satisfactionSurveyEnabled,
         // Domicilio por distancia: undefined = no se toca; coordenadas null = se apaga el motor
         latitude: updateRestaurantDto.latitude,
         longitude: updateRestaurantDto.longitude,

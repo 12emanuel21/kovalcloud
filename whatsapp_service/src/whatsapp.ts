@@ -12,7 +12,7 @@ import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import { IncomingMedia, notifySessionNumber, sendToNestjs, uploadMediaToNestjs } from './nestjsBridge';
-import { isDirectChatJid, isLidJid, LidStore, senderIdFor, type IncomingKey } from './lidResolver';
+import { isDirectChatJid, isLidJid, learnFromOnWhatsApp, LID_PREFIX, LidStore, senderIdFor, type IncomingKey } from './lidResolver';
 import { isPermanentDisconnect, isStaleMessage, MAX_MESSAGE_AGE_MS, reconnectDelayMs } from './connectionPolicy';
 
 dotenv.config();
@@ -410,6 +410,16 @@ export async function sendWhatsAppMessage(
 
   // Número o LID del cliente -> el chat donde escribió (los LID se responden en su chat @lid)
   const jid = target.includes('@') ? target : lids.replyJidFor(target);
+
+  // Número al que el bot escribe primero (ej. el domiciliario al despachar): se consulta su LID una vez,
+  // para reconocer su respuesta por número aunque WhatsApp la entregue desde el LID. No bloquea el envío.
+  const targetDigits = target.replace(/\D/g, '');
+  if (!target.includes('@') && !target.startsWith(LID_PREFIX) && jid.endsWith('@s.whatsapp.net') && lids.shouldLookupLid(targetDigits)) {
+    void sock
+      .onWhatsApp(jid)
+      .then((results) => learnFromOnWhatsApp(results, lids))
+      .catch((e) => console.warn(`⚠️ [${restaurantId}] No se pudo consultar el LID de ${targetDigits}:`, e?.message || e));
+  }
 
   if (document) {
     console.log(`📎 [${restaurantId}] Enviando documento a [${jid}]: ${document.filename} (${document.buffer.length} bytes)`);

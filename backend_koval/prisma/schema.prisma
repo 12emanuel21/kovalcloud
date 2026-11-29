@@ -89,6 +89,10 @@ model Restaurant {
   // AUTO = se confirman solas dentro del horario si hay una mesa libre con sillas suficientes
   reservationsEnabled Boolean   @default(false)
   reservationMode     String    @default("MANUAL")
+  // % de adelanto que se pide cuando la reserva trae comida pre-ordenada (0 = sin adelanto)
+  reservationDepositPercent Int @default(0)
+  // Encuesta de satisfacción al entregar (además, cada domiciliario debe tenerla habilitada)
+  satisfactionSurveyEnabled Boolean @default(false)
   // Perfil comercial (lo edita el SUPERADMIN): dimensiona el consumo de IA del local
   estimatedDailyOrders Int?
   declaredTableCount   Int?
@@ -158,6 +162,7 @@ model Restaurant {
   reservations   Reservation[]
   aiUsageLogs    AiUsageLog[]
   promotions     Promotion[]
+  orderFeedbacks OrderFeedback[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -264,6 +269,8 @@ model Order {
   archivedAt       DateTime?
 
   items OrderItem[]
+  // Encuesta de satisfacción (una por pedido)
+  feedback OrderFeedback?
 
   // Despacho a domicilio (POST /orders/:id/dispatch). Se guarda copia de los datos del repartidor:
   // el historial no cambia si luego se edita o se borra (o si se despachó con datos sueltos).
@@ -292,7 +299,11 @@ model DeliveryDriver {
   branchId    String?
   branch      Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
-  orders Order[]
+  // El restaurante decide en su ficha si este domiciliario ofrece la encuesta al entregar
+  surveyEnabled Boolean @default(false)
+
+  orders    Order[]
+  feedbacks OrderFeedback[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -479,6 +490,13 @@ model Reservation {
   orderId         String?
   decidedAt       DateTime?
   rejectionReason String?
+  // Pre-pedido por puesto o para compartir: [{ seatNumber?, guestName?, menuItemId, name, quantity, unitPrice, notes? }]
+  // con precios de la BD al reservar. El adelanto (depositAmount) sale de reservationDepositPercent.
+  preOrderItems    Json?
+  preOrderSubtotal Int    @default(0)
+  depositAmount    Int    @default(0)
+  // NOT_REQUIRED | PENDING | PAID
+  depositStatus    String @default("NOT_REQUIRED")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -525,4 +543,26 @@ model Promotion {
   updatedAt       DateTime   @updatedAt
 
   @@index([restaurantId, isActive])
+}
+
+// Encuesta de satisfacción de un domicilio. El domiciliario la ofrece al entregar (responde SÍ/NO por
+// WhatsApp); con SÍ el cliente recibe el enlace público /feedback/<token> y solo él califica.
+model OrderFeedback {
+  id           String          @id @default(uuid())
+  orderId      String          @unique
+  order        Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  restaurantId String
+  restaurant   Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  driverId     String?
+  driver       DeliveryDriver? @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  token        String          @unique
+  // AWAITING_DRIVER | DECLINED_BY_CUSTOMER | SENT_TO_CUSTOMER | COMPLETED
+  status       String          @default("AWAITING_DRIVER")
+  rating       Int?
+  comment      String?
+  createdAt    DateTime        @default(now())
+  completedAt  DateTime?
+
+  @@index([restaurantId, status])
+  @@index([driverId, status])
 }

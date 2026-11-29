@@ -4,7 +4,7 @@ import { toWhatsAppNumber } from '../restaurants/whatsapp-bot-number';
 import { CreateDriverDto, UpdateDriverDto } from './dto/driver.dto';
 import { assertBranchOf, branchData } from '../branches/branch-ownership';
 
-const driverSelect = { id: true, name: true, phone: true, vehicleInfo: true, isActive: true, branchId: true, createdAt: true } as const;
+const driverSelect = { id: true, name: true, phone: true, vehicleInfo: true, isActive: true, surveyEnabled: true, branchId: true, createdAt: true } as const;
 
 /** Celular del repartidor listo para wa.me (dígitos con indicativo; Colombia por defecto) */
 export function normalizeDriverPhone(phone: string): string {
@@ -46,6 +46,7 @@ export class DriversService {
         name,
         phone: normalizeDriverPhone(dto.phone),
         vehicleInfo: cleanText(dto.vehicleInfo) ?? null,
+        ...(dto.surveyEnabled !== undefined ? { surveyEnabled: dto.surveyEnabled } : {}),
         ...branchData(dto.branchId),
       },
       select: driverSelect,
@@ -64,6 +65,7 @@ export class DriversService {
         phone: dto.phone === undefined ? undefined : normalizeDriverPhone(dto.phone),
         vehicleInfo: cleanText(dto.vehicleInfo),
         isActive: dto.isActive,
+        surveyEnabled: dto.surveyEnabled,
         ...branchData(dto.branchId),
       },
       select: driverSelect,

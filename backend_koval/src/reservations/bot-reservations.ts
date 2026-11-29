@@ -12,6 +12,7 @@ import {
   resolveReservationMode,
   RESERVATION_DURATION_MINUTES,
 } from './reservation-engine';
+import { buildDepositLines, depositFor, formatPreOrderLines, type PreOrderItem } from './reservation-preorder';
 
 export const RESERVATIONS_DISABLED_REPLY =
   'Por ahora no tomamos reservas por WhatsApp. Si quieres, te tomo el pedido a domicilio o para recoger, o puedes venir directamente al local.';
@@ -23,15 +24,25 @@ export const todayLabel = (now = new Date(), timeZone = RESTAURANT_TIMEZONE) =>
   now.toLocaleDateString('es-CO', { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
 export interface BotReservationInput {
-  restaurant: { id: string; reservationMode?: string | null; businessHours?: unknown };
+  restaurant: {
+    id: string;
+    reservationMode?: string | null;
+    businessHours?: unknown;
+    /** % de adelanto si la reserva trae comida pre-ordenada */
+    reservationDepositPercent?: number | null;
+    paymentDetails?: string | null;
+  };
   customerName: string;
   customerPhone: string;
   partySize: number;
   date?: string | null;
   time?: string | null;
   branch?: { id: string; name?: string | null } | null;
-  /** Pre-pedido de comida que trae la reserva (queda en las notas: la cocina no lo prepara antes) */
-  preOrder?: Array<{ quantity: number; name: string }>;
+  /**
+   * Pre-pedido de comida que trae la reserva (para compartir; la cocina no lo prepara antes). Con el
+   * producto y su precio del menú queda también en preOrderItems y cuenta para el adelanto.
+   */
+  preOrder?: Array<{ quantity: number; name: string; menuItemId?: string; unitPrice?: number }>;
   /** true: el cliente aceptó el resumen (se registra); false: solo el resumen con "¿Confirmas?" */
   confirmed: boolean;
   now?: Date;
@@ -74,13 +85,31 @@ export async function handleBotReservation(
   const details = { partySize, reservedAt, branchName: input.branch?.name, businessHours: input.restaurant.businessHours };
   if (decision.kind === 'PAST' || decision.kind === 'OUTSIDE_HOURS') return buildReservationReply(decision, details);
 
+  // Pre-pedido con precio del menú: subtotal y adelanto (reservationDepositPercent)
+  const preOrderItems: PreOrderItem[] = (input.preOrder ?? [])
+    .filter((line) => line.menuItemId && typeof line.unitPrice === 'number')
+    .map((line) => ({ menuItemId: line.menuItemId!, name: line.name, quantity: line.quantity, unitPrice: Math.round(line.unitPrice!) }));
+  const preOrderSubtotal = preOrderItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  const depositPercent = input.restaurant.reservationDepositPercent ?? 0;
+  const deposit = depositFor(preOrderSubtotal, depositPercent);
+  const depositLines = buildDepositLines({
+    subtotal: preOrderSubtotal,
+    depositAmount: deposit.depositAmount,
+    depositPercent,
+    paymentDetails: input.restaurant.paymentDetails,
+  });
+
   if (!input.confirmed) {
     const where = input.branch?.name ? ` en la sede ${input.branch.name}` : '';
     const suggested = 'table' in decision ? decision.table : null;
     const lines = [
       sentence(`📅 *Reserva de mesa* para ${partySize} ${partySize === 1 ? 'persona' : 'personas'} el ${formatReservationWhen(reservedAt)}${where}`),
       ...(suggested ? [`Mesa sugerida: ${suggested.number} (${suggested.seats} ${suggested.seats === 1 ? 'silla' : 'sillas'})`] : []),
-      ...(input.preOrder?.length ? ['', '*Pre-pedido:*', ...input.preOrder.map((l) => `• ${l.quantity}x ${l.name}`), 'Se paga en el local.'] : []),
+      ...(preOrderItems.length
+        ? ['', '*Pre-pedido:*', ...formatPreOrderLines(preOrderItems).slice(1), ...depositLines.slice(0, 2)]
+        : input.preOrder?.length
+          ? ['', '*Pre-pedido:*', ...input.preOrder.map((l) => `• ${l.quantity}x ${l.name}`), 'Se paga en el local.']
+          : []),
       '',
       '¿Confirmas?',
     ];
@@ -118,9 +147,19 @@ export async function handleBotReservation(
       status: decision.kind === 'CONFIRMED' ? 'CONFIRMED' : 'PENDING',
       channel: 'WHATSAPP',
       notes,
+      ...(preOrderItems.length
+        ? {
+            preOrderItems: preOrderItems as unknown as Prisma.InputJsonValue,
+            preOrderSubtotal,
+            depositAmount: deposit.depositAmount,
+            depositStatus: deposit.depositStatus,
+          }
+        : {}),
       ...(decision.kind === 'CONFIRMED' ? { decidedAt: now } : {}),
     },
   });
   onCreated?.(reservation);
-  return buildReservationReply(decision, details);
+  const reply = buildReservationReply(decision, details);
+  // Con adelanto: el valor y los medios de pago van con la respuesta
+  return deposit.depositAmount > 0 ? [reply, depositLines.slice(1).join('\n')].join('\n\n') : reply;
 }

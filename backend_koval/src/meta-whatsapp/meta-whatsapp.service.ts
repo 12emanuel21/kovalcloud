@@ -40,7 +40,8 @@ import { isSoldOutToday, reserveStock, stockAlertsOf, type StockLevel } from '..
 import { buildOutOfStockReply, lineShortages, outOfStockItemsOf, stockTag } from './stock-replies';
 import type { Prisma } from '@prisma/client';
 import { CHAT_SESSION_TTL_MS, activeSessionHistory } from './chat-session';
-import { isHttpUrl, menuLinkReply, menuWebUrl, withMenuLink } from './menu-link';
+import { handleDriverSurveyReply, parseDriverSurveyReply, type DriverSurveyReply } from '../feedback/feedback-flow';
+import { isHttpUrl, menuLinkReply, menuWebUrl, reserveWebUrl, withMenuLink } from './menu-link';
 import { buildQuickReply, detectQuickIntent, hasPendingConfirmation } from './quick-replies';
 import {
   BAILEYS_MEDIA_PREFIX,
@@ -187,6 +188,32 @@ export class MetaWhatsAppService {
     await this.recordChat(restaurantId, customerPhone, [{ role: CHAT_ROLE_MODEL, message }]);
   }
 
+  /** true si era la respuesta de un domiciliario a una encuesta (ya atendida). Nunca rompe el chat */
+  private async handleDriverSurvey(
+    restaurant: { id: string; name: string; satisfactionSurveyEnabled?: boolean | null },
+    senderNumber: string,
+    reply: DriverSurveyReply,
+    targetPhoneId: string,
+    targetToken: string,
+    isBaileys: boolean,
+  ): Promise<boolean> {
+    try {
+      return await handleDriverSurveyReply(
+        this.prisma,
+        { sendText: (to, text) => this.sendTextMessage(targetPhoneId, targetToken, to, text, isBaileys) },
+        {
+          restaurant,
+          senderPhone: senderNumber,
+          reply,
+          onCustomerMessage: (customerPhone, text) => this.recordBotMessage(restaurant.id, customerPhone, text),
+        },
+      );
+    } catch (error: any) {
+      this.logger.debug(`Encuesta: no se pudo procesar la respuesta de ${senderNumber}: ${error?.message || error}`);
+      return false;
+    }
+  }
+
   /**
    * Pasa el chat a una persona: envía la respuesta final, pausa la IA en esta conversación, deja la
    * alerta de atención requerida (con el motivo) y avisa al panel por WebSocket.
@@ -234,6 +261,47 @@ export class MetaWhatsAppService {
    * @param to Número de WhatsApp del destinatario (formato internacional)
    * @param body Texto del mensaje a enviar
    */
+  /**
+   * Botones de respuesta rápida (Meta Cloud API, máximo 3, título de hasta 20 caracteres). Solo Meta:
+   * con Baileys se usa texto. Nunca lanza.
+   */
+  async sendInteractiveButtons(
+    phoneNumberId: string,
+    token: string,
+    to: string,
+    body: string,
+    buttons: Array<{ id: string; title: string }>,
+  ): Promise<any> {
+    if (!phoneNumberId || !token) {
+      this.logger.warn('⚠️ No se pueden enviar botones: phoneNumberId o token no proporcionados.');
+      return null;
+    }
+    try {
+      const response = await fetch(`https://graph.facebook.com/v22.0/${phoneNumberId}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: to.replace(/\D/g, ''),
+          type: 'interactive',
+          interactive: {
+            type: 'button',
+            body: { text: body.slice(0, 1024) },
+            action: {
+              buttons: buttons.slice(0, 3).map((button) => ({ type: 'reply', reply: { id: button.id.slice(0, 256), title: button.title.slice(0, 20) } })),
+            },
+          },
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) this.logger.error(`❌ [Meta v22.0] Error enviando botones (${response.status}): ${JSON.stringify(data)}`);
+      return data;
+    } catch (error: any) {
+      this.logger.error(`❌ [Meta v22.0] Fallo enviando botones: ${error?.message || error}`);
+      return null;
+    }
+  }
+
   async sendTextMessage(
     phoneNumberId: string,
     token: string,
@@ -901,6 +969,13 @@ export class MetaWhatsAppService {
         return;
       }
 
+      // 2.2. Domiciliario respondiendo SÍ / NO a la encuesta de un pedido (botón de Meta o texto en
+      //      Baileys): se procesa aquí, sin IA ni tokens, y no entra al flujo de clientes
+      const surveyReply = parseDriverSurveyReply(incomingMsg?.interactive?.button_reply?.id || extractPlainText(incomingMsg));
+      if (surveyReply && (await this.handleDriverSurvey(restaurant, senderNumber, surveyReply, targetPhoneId, targetToken, isBaileys))) {
+        return;
+      }
+
       // 2.3. Adjuntos (fotos, comprobantes, PDFs, notas de voz): se guardan para verlos en el Inbox
       const media = await this.captureIncomingMedia(restaurant.id, incomingMsg, targetToken, isBaileys);
       const caption = extractPlainText(incomingMsg);
@@ -1377,7 +1452,12 @@ export class MetaWhatsAppService {
                     date: aiResult.reservation?.date,
                     time: aiResult.reservation?.time,
                     branch: chosenBranch ?? (branches.length === 1 ? branches[0] : null),
-                    preOrder: lines.map((line) => ({ quantity: line.quantity, name: line.name })),
+                    preOrder: lines.map((line) => ({
+                      quantity: line.quantity,
+                      name: line.name,
+                      menuItemId: line.menuItemId,
+                      unitPrice: line.unitPrice,
+                    })),
                     confirmed: Boolean(aiResult.customerConfirmed),
                   },
                   (reservation) => this.ordersGateway.emitReservationUpdated(restaurant.id, reservation),
@@ -1541,6 +1621,11 @@ export class MetaWhatsAppService {
           });
           if (listing) finalResponse = untouched ? listing : `${finalResponse.trim()}\n\n${listing}`.trim();
         }
+      }
+
+      // 6.6. Quiere escoger los platos de cada persona de su reserva: enlace al formulario web
+      if (aiResult.sendReservationLink && reservationsOn && !finalResponse.includes(reserveWebUrl(restaurant))) {
+        finalResponse = `${finalResponse.trim()}\n\n🍽️ Reserva tu mesa y elige lo que comerá cada persona aquí: ${reserveWebUrl(restaurant)}`;
       }
 
       // 7. Enviar la respuesta generada por IA al cliente vía Meta Graph API v22.0

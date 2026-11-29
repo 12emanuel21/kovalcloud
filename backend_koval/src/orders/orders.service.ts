@@ -21,6 +21,7 @@ import { normalizeColombianPhone } from './phone';
 import { businessDayStart, dailyNumberOf, formatDailyNumber, withDailyNumbers } from './daily-number';
 import { DispatchOrderDto } from './dto/dispatch-order.dto';
 import { buildCustomerDispatchMessage, buildDriverDispatchMessage } from './dispatch-messages';
+import { startDriverSurvey, type SurveyChannel } from '../feedback/feedback-flow';
 import { normalizeDriverPhone } from '../drivers/drivers.service';
 import { buildOrdersWorkbook, exportFilename, resolveExportRange } from './orders-export';
 import { CustomersService } from '../customers/customers.service';
@@ -661,6 +662,22 @@ export class OrdersService {
   }
 
   /**
+   * Canal de WhatsApp del local para un destinatario: texto por Meta o Baileys y, solo con Meta,
+   * botones de respuesta rápida.
+   */
+  private restaurantChannel(order: RestaurantChannelOrder, who: string): SurveyChannel {
+    const phoneId = order.restaurant?.whatsappPhoneId || process.env.META_PHONE_NUMBER_ID || '';
+    const token = order.restaurant?.whatsappToken || process.env.META_ACCESS_TOKEN || '';
+    const viaMeta = Boolean(phoneId && token);
+    return {
+      sendText: (to, text) => this.sendViaRestaurantChannel(order, to, text, who),
+      ...(viaMeta
+        ? { sendButtons: (to: string, text: string, buttons: Array<{ id: string; title: string }>) => this.metaWhatsAppService.sendInteractiveButtons(phoneId, token, to, text, buttons) }
+        : {}),
+    };
+  }
+
+  /**
    * Despacho a domicilio desde el KDS: asigna el repartidor (registrado o con datos sueltos), deja el
    * pedido como entregado a reparto (DELIVERED, igual que "Entregar") y avisa por WhatsApp al cliente
    * (datos del repartidor + wa.me para escribirle) y al repartidor (dirección, platos y cobro).
@@ -709,12 +726,22 @@ export class OrdersService {
       updatedOrder,
       buildCustomerDispatchMessage(dispatchOrder, driver, restaurantName, dto.estimatedMinutes),
     );
+    // Primero la ficha del pedido y luego (si el local y el domiciliario la tienen habilitada) la
+    // consulta de la encuesta de satisfacción con el turno del pedido
     void this.sendViaRestaurantChannel(
       updatedOrder,
       driver.phone,
       buildDriverDispatchMessage(dispatchOrder, driver, restaurantName),
       'repartidor',
-    );
+    )
+      .then(() =>
+        startDriverSurvey(this.prisma, this.restaurantChannel(updatedOrder, 'repartidor'), {
+          restaurant: updatedOrder.restaurant,
+          order: { id: updatedOrder.id, dailyNumber: response.dailyNumber },
+          driver,
+        }),
+      )
+      .catch((error: unknown) => this.logger.error('No se pudo iniciar la encuesta de satisfacción:', error));
 
     return response;
   }
@@ -947,15 +974,16 @@ export class OrdersService {
     if (dto.driverId) {
       const driver = await this.prisma.deliveryDriver.findFirst({
         where: { id: dto.driverId, restaurantId, isActive: true },
-        select: { id: true, name: true, phone: true, vehicleInfo: true },
+        select: { id: true, name: true, phone: true, vehicleInfo: true, surveyEnabled: true },
       });
       if (!driver) throw new BadRequestException('Repartidor no encontrado o inactivo');
-      return { id: driver.id, name: driver.name, phone: driver.phone, vehicle: driver.vehicleInfo };
+      return { id: driver.id, name: driver.name, phone: driver.phone, vehicle: driver.vehicleInfo, surveyEnabled: driver.surveyEnabled === true };
     }
     const name = dto.driverName?.trim();
     if (!name || !dto.driverPhone?.trim()) {
       throw new BadRequestException('Elige un repartidor o indica su nombre y celular');
     }
-    return { id: null, name, phone: normalizeDriverPhone(dto.driverPhone), vehicle: dto.vehicleInfo?.trim() || null };
+    // Repartidor ocasional (sin ficha): no ofrece encuesta
+    return { id: null, name, phone: normalizeDriverPhone(dto.driverPhone), vehicle: dto.vehicleInfo?.trim() || null, surveyEnabled: false };
   }
 }

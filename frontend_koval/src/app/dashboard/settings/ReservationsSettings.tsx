@@ -34,9 +34,17 @@ export function ReservationSettingsCard({
   onSaved: (saved: Partial<RestaurantSettings>) => void;
 }) {
   const patchRestaurant = useRestaurantPatch();
-  const initial = { enabled: Boolean(restaurant.reservationsEnabled), mode: (restaurant.reservationMode === 'AUTO' ? 'AUTO' : 'MANUAL') as ReservationMode };
+  const initial = {
+    enabled: Boolean(restaurant.reservationsEnabled),
+    mode: (restaurant.reservationMode === 'AUTO' ? 'AUTO' : 'MANUAL') as ReservationMode,
+    deposit: restaurant.reservationDepositPercent ?? 0,
+  };
   const [enabled, setEnabled] = useState(initial.enabled);
   const [mode, setMode] = useState<ReservationMode>(initial.mode);
+  // Texto del campo (puede quedar vacío mientras se escribe); se guarda como entero de 0 a 100
+  const [deposit, setDeposit] = useState(String(initial.deposit));
+  const depositValue = deposit.trim() === '' ? 0 : Number(deposit);
+  const depositValid = Number.isInteger(depositValue) && depositValue >= 0 && depositValue <= 100;
   const [saved, setSaved] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -45,10 +53,18 @@ export function ReservationSettingsCard({
     setSaving(true);
     setFeedback(null);
     try {
-      const res = await patchRestaurant({ reservationsEnabled: enabled, reservationMode: mode }, 'No se pudo guardar la configuración de reservas');
-      const next = { enabled: Boolean(res.reservationsEnabled ?? enabled), mode: (res.reservationMode === 'AUTO' ? 'AUTO' : 'MANUAL') as ReservationMode };
+      const res = await patchRestaurant(
+        { reservationsEnabled: enabled, reservationMode: mode, reservationDepositPercent: depositValue },
+        'No se pudo guardar la configuración de reservas',
+      );
+      const next = {
+        enabled: Boolean(res.reservationsEnabled ?? enabled),
+        mode: (res.reservationMode === 'AUTO' ? 'AUTO' : 'MANUAL') as ReservationMode,
+        deposit: res.reservationDepositPercent ?? depositValue,
+      };
       setSaved(next);
-      onSaved({ reservationsEnabled: next.enabled, reservationMode: next.mode });
+      setDeposit(String(next.deposit));
+      onSaved({ reservationsEnabled: next.enabled, reservationMode: next.mode, reservationDepositPercent: next.deposit });
       setFeedback({
         type: 'success',
         text: next.enabled
@@ -125,12 +141,36 @@ export function ReservationSettingsCard({
             );
           })}
         </div>
+        <label className="block max-w-md pt-2">
+          <span className={settingsLabelClass}>Porcentaje de adelanto si la reserva incluye comida (%)</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={100}
+            step={5}
+            value={deposit}
+            onChange={(e) => {
+              setDeposit(e.target.value);
+              setFeedback(null);
+            }}
+            aria-invalid={!depositValid}
+            className="h-11 w-28 rounded-lg border border-slate-800 bg-slate-950 px-3 text-sm text-white outline-none focus:border-emerald-500"
+          />
+          <span className={settingsHintClass}>
+            {!depositValid
+              ? 'Escribe un número entero de 0 a 100.'
+              : depositValue > 0
+                ? `Si eligen platos al reservar (por persona o para compartir), se pide el ${depositValue} % del subtotal y se envían tus medios de pago.`
+                : 'Con 0 no se pide adelanto: la comida pre-ordenada se paga en el local.'}
+          </span>
+        </label>
       </div>
       <SettingsCardFooter>
         <button
           type="button"
           onClick={save}
-          disabled={saving || (enabled === saved.enabled && mode === saved.mode)}
+          disabled={saving || !depositValid || (enabled === saved.enabled && mode === saved.mode && depositValue === saved.deposit)}
           className={primaryButtonClass}
         >
           {saving ? 'Guardando...' : 'Guardar reservas'}

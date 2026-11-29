@@ -3,7 +3,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { OrdersService } from '../orders/orders.service';
 import { OrdersGateway } from '../orders/orders.gateway';
 import { MetaWhatsAppService } from '../meta-whatsapp/meta-whatsapp.service';
-import { buildReservationDecisionMessage, findAvailableTable } from './reservation-engine';
+import { buildReservationDecisionMessage, findAvailableTable, formatReservationWhen } from './reservation-engine';
+import { buildDepositLines } from './reservation-preorder';
 import type { ConfirmReservationDto, CreateTableDto, RejectReservationDto, UpdateTableDto } from './dto/reservations.dto';
 
 const tableSelect = { id: true, number: true, seats: true, label: true, isActive: true, branchId: true } as const;
@@ -151,11 +152,14 @@ export class ReservationsService {
     });
     if (count === 0) throw new ConflictException('La reserva ya no está por confirmar');
     const updated = await this.findReservation(restaurantId, reservationId);
-    await this.notify(restaurantId, updated.customerPhone, buildReservationDecisionMessage('CONFIRMED', {
+    const confirmation = buildReservationDecisionMessage('CONFIRMED', {
       partySize: updated.partySize,
       reservedAt: updated.reservedAt,
       tableNumber: updated.table?.number,
-    }));
+    });
+    // Con comida pre-ordenada y adelanto pendiente: se le recuerda el abono y los medios de pago
+    const depositReminder = updated.depositStatus === 'PENDING' ? await this.depositReminder(restaurantId, updated) : [];
+    await this.notify(restaurantId, updated.customerPhone, [confirmation, ...depositReminder].join('\n\n'));
     this.gateway.emitReservationUpdated(restaurantId, updated);
     return updated;
   }
@@ -177,6 +181,46 @@ export class ReservationsService {
       reservedAt: updated.reservedAt,
       reason,
     }));
+    this.gateway.emitReservationUpdated(restaurantId, updated);
+    return updated;
+  }
+
+  private async depositReminder(
+    restaurantId: string,
+    reservation: { preOrderSubtotal?: number | null; depositAmount?: number | null },
+  ): Promise<string[]> {
+    const restaurant = await this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { reservationDepositPercent: true, paymentDetails: true },
+    });
+    const lines = buildDepositLines({
+      subtotal: reservation.preOrderSubtotal ?? 0,
+      depositAmount: reservation.depositAmount ?? 0,
+      depositPercent: restaurant?.reservationDepositPercent ?? 0,
+      paymentDetails: restaurant?.paymentDetails,
+    });
+    return lines.length ? [lines.join('\n')] : [];
+  }
+
+  /**
+   * "Marcar adelanto pagado": el local recibió el abono de la comida pre-ordenada. Solo una vez (dos
+   * clics no mandan dos avisos) y solo si había un adelanto pendiente.
+   */
+  async markDepositPaid(restaurantId: string, reservationId: string) {
+    const reservation = await this.findReservation(restaurantId, reservationId);
+    if (reservation.depositStatus !== 'PENDING') throw new ConflictException('Esta reserva no tiene un adelanto pendiente');
+    const { count } = await this.prisma.reservation.updateMany({
+      where: { id: reservationId, restaurantId, depositStatus: 'PENDING' },
+      data: { depositStatus: 'PAID' },
+    });
+    if (count === 0) throw new ConflictException('Esta reserva no tiene un adelanto pendiente');
+    const updated = await this.findReservation(restaurantId, reservationId);
+    const amount = Math.round(updated.depositAmount).toLocaleString('es-CO');
+    await this.notify(
+      restaurantId,
+      updated.customerPhone,
+      `✅ Recibimos tu adelanto de $${amount} para tu reserva del ${formatReservationWhen(updated.reservedAt)}. ¡Tu comida quedará lista! 🍽️`,
+    );
     this.gateway.emitReservationUpdated(restaurantId, updated);
     return updated;
   }

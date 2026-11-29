@@ -18,7 +18,7 @@ import { getTenantSlugFromHost } from '@/lib/tenant';
  * El control por rol (/admin solo SUPERADMIN, /dashboard sin SUPERADMIN) lo hacen los layouts:
  * la sesión vive en localStorage y aquí (servidor) no es visible.
  */
-const APP_PREFIXES = ['/admin', '/dashboard', '/login', '/kitchen', '/menu'];
+const APP_PREFIXES = ['/admin', '/dashboard', '/login', '/kitchen', '/menu', '/feedback'];
 
 export function proxy(request: NextRequest) {
   const slug = getTenantSlugFromHost(request.headers.get('host'));

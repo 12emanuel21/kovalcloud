@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowRight,
   Bike,
+  CalendarDays,
   ChefHat,
   Clock,
   CreditCard,
@@ -249,6 +251,15 @@ export function PremiumMenuLayout({
                   <WhatsAppGlyph />
                   Chatear por WhatsApp
                 </a>
+              )}
+              {restaurant.reservationsEnabled && !tableNumber && (
+                <Link
+                  href={`/menu/${restaurant.slug}/reserve`}
+                  className={`inline-flex h-12 items-center gap-2 rounded-sf border px-6 text-base font-bold transition ${palette.secondaryButton}`}
+                >
+                  <CalendarDays className="h-4 w-4" />
+                  Reservar mesa
+                </Link>
               )}
             </div>
 

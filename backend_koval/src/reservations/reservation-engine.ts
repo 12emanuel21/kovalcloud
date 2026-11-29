@@ -105,14 +105,20 @@ type ReservationDb = {
   reservation: Pick<Prisma.TransactionClient['reservation'], 'findMany'>;
 };
 
+type AvailabilityInput = {
+  restaurantId: string;
+  branchId?: string | null;
+  partySize: number;
+  reservedAt: Date;
+  durationMinutes?: number;
+  excludeReservationId?: string;
+};
+
 /**
- * Mesa libre para el grupo en esa franja: las reservas PENDING o CONFIRMED con mesa que se cruzan con
- * [hora, hora + duración) ocupan su mesa.
+ * Mesas activas de la sede y las ocupadas en esa franja: las reservas PENDING o CONFIRMED con mesa
+ * que se cruzan con [hora, hora + duración) ocupan su mesa.
  */
-export async function findAvailableTable(
-  db: ReservationDb,
-  input: { restaurantId: string; branchId?: string | null; partySize: number; reservedAt: Date; durationMinutes?: number; excludeReservationId?: string },
-): Promise<{ table: TableOption | null; hasTables: boolean }> {
+async function tablesAndBusy(db: ReservationDb, input: AvailabilityInput): Promise<{ tables: TableOption[]; busy: Set<string> }> {
   const duration = (input.durationMinutes ?? RESERVATION_DURATION_MINUTES) * 60_000;
   const tables = tablesForBranch(
     await db.restaurantTable.findMany({
@@ -121,7 +127,7 @@ export async function findAvailableTable(
     }),
     input.branchId,
   );
-  if (tables.length === 0) return { table: null, hasTables: false };
+  if (tables.length === 0) return { tables, busy: new Set() };
   const overlapping = await db.reservation.findMany({
     where: {
       restaurantId: input.restaurantId,
@@ -132,8 +138,22 @@ export async function findAvailableTable(
     },
     select: { tableId: true },
   });
-  const busy = new Set(overlapping.map((r) => r.tableId).filter((id): id is string => Boolean(id)));
+  return { tables, busy: new Set(overlapping.map((r) => r.tableId).filter((id): id is string => Boolean(id))) };
+}
+
+/** Mesa libre para el grupo en esa franja: la que mejor encaja por sillas (pickTable) */
+export async function findAvailableTable(db: ReservationDb, input: AvailabilityInput): Promise<{ table: TableOption | null; hasTables: boolean }> {
+  const { tables, busy } = await tablesAndBusy(db, input);
+  if (tables.length === 0) return { table: null, hasTables: false };
   return { table: pickTable(tables, input.partySize, busy), hasTables: true };
+}
+
+/** Todas las mesas libres con sillas suficientes en esa franja (formulario web), de la más pequeña a la más grande */
+export async function listAvailableTables(db: ReservationDb, input: AvailabilityInput): Promise<TableOption[]> {
+  const { tables, busy } = await tablesAndBusy(db, input);
+  return tables
+    .filter((table) => table.isActive !== false && !busy.has(table.id) && table.seats >= input.partySize)
+    .sort((a, b) => a.seats - b.seats || a.number.localeCompare(b.number, 'es', { numeric: true }));
 }
 
 export type ReservationDecision =

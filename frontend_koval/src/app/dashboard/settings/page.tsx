@@ -7,6 +7,7 @@ import { ShiftExtensionPanel } from '@/components/orders/ShiftExtensionPanel';
 import { TeamSection } from './TeamSection';
 import { MyAccountSection } from './MyAccountSection';
 import { DriversSection } from './DriversSection';
+import { SatisfactionSurveyCard } from './SatisfactionSurveyCard';
 import { DeliveryFeePresetsCard, FlatDeliveryFeeCard } from './DeliveryFeeSettingsCards';
 import { BranchesSection } from './BranchesSection';
 import { CustomInstructionsCard } from './CustomInstructionsCard';
@@ -121,7 +122,12 @@ function SettingsSection({
         </>
       );
     case 'repartidores':
-      return <DriversSection />;
+      return (
+        <>
+          <SatisfactionSurveyCard restaurant={restaurant} onSaved={onSaved} />
+          <DriversSection />
+        </>
+      );
     case 'equipo':
       return <TeamSection />;
     case 'sedes':

@@ -56,6 +56,8 @@ export interface RestaurantData {
   isWompiEnabled?: boolean;
   /** El backend confirma que el local puede cobrar en línea (interruptor encendido + llaves completas) */
   onlinePaymentsEnabled?: boolean;
+  /** Reservas de mesa activas: la carta muestra "Reservar mesa" (/menu/<slug>/reserve) */
+  reservationsEnabled?: boolean;
   categories: Category[];
 }
 

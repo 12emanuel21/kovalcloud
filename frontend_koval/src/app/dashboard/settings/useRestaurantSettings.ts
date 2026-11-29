@@ -37,6 +37,10 @@ export interface RestaurantSettings {
   /** Reservas de mesa por WhatsApp y su confirmación */
   reservationsEnabled?: boolean;
   reservationMode?: 'MANUAL' | 'AUTO' | string;
+  /** % de adelanto si la reserva incluye comida pre-ordenada (0 a 100) */
+  reservationDepositPercent?: number;
+  /** Encuesta de satisfacción al entregar (cada domiciliario además debe tenerla habilitada) */
+  satisfactionSurveyEnabled?: boolean;
   owner?: { id: string; email: string; role: string } | null;
   plan?: { id: string; name: string; price: number } | null;
 }

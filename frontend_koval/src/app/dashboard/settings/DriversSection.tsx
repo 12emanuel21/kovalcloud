@@ -15,6 +15,8 @@ export interface Driver {
   phone: string;
   vehicleInfo: string | null;
   isActive: boolean;
+  /** Habilitar opción de encuesta: al entregar, ofrece la encuesta de satisfacción */
+  surveyEnabled?: boolean;
   /** Sede donde trabaja (null = cualquier sede) */
   branchId?: string | null;
 }
@@ -128,17 +130,17 @@ export function DriversSection() {
     }
   };
 
-  // Cambio optimista: se revierte si la API lo rechaza
-  const toggleActive = async (driver: Driver) => {
+  // Cambio optimista (activo / encuesta): se revierte si la API lo rechaza
+  const toggleField = async (driver: Driver, field: 'isActive' | 'surveyEnabled') => {
     if (!base) return;
-    const isActive = !driver.isActive;
+    const value = !driver[field];
     setBusyId(driver.id);
-    setDrivers((prev) => prev.map((d) => (d.id === driver.id ? { ...d, isActive } : d)));
+    setDrivers((prev) => prev.map((d) => (d.id === driver.id ? { ...d, [field]: value } : d)));
     try {
-      const res = await fetch(`${base}/${driver.id}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ isActive }) });
+      const res = await fetch(`${base}/${driver.id}`, { method: 'PATCH', headers: headers(), body: JSON.stringify({ [field]: value }) });
       if (!res.ok) throw new Error(await apiErrorMessage(res, 'No se pudo actualizar el repartidor'));
     } catch (err) {
-      setDrivers((prev) => prev.map((d) => (d.id === driver.id ? { ...d, isActive: driver.isActive } : d)));
+      setDrivers((prev) => prev.map((d) => (d.id === driver.id ? { ...d, [field]: driver[field] } : d)));
       setFeedback({ type: 'error', text: err instanceof Error ? err.message : 'No se pudo actualizar el repartidor' });
     } finally {
       setBusyId(null);
@@ -282,7 +284,7 @@ export function DriversSection() {
                   aria-checked={driver.isActive}
                   aria-label={`${driver.name}: ${driver.isActive ? 'activo' : 'inactivo'}`}
                   disabled={busyId === driver.id}
-                  onClick={() => toggleActive(driver)}
+                  onClick={() => toggleField(driver, 'isActive')}
                   className={`rounded-full border px-3 py-1 text-[11px] font-bold transition disabled:opacity-60 ${
                     driver.isActive
                       ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
@@ -291,6 +293,22 @@ export function DriversSection() {
                 >
                   {driver.isActive ? 'Activo' : 'Inactivo'}
                 </button>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-slate-300">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(driver.surveyEnabled)}
+                    aria-label={`Habilitar opción de encuesta para ${driver.name}`}
+                    disabled={busyId === driver.id}
+                    onClick={() => toggleField(driver, 'surveyEnabled')}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:opacity-60 ${
+                      driver.surveyEnabled ? 'border-emerald-400 bg-emerald-500' : 'border-slate-600 bg-slate-700'
+                    }`}
+                  >
+                    <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${driver.surveyEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
+                  </button>
+                  <span aria-hidden>Encuesta</span>
+                </label>
                 <button
                   type="button"
                   onClick={() => openForm(driver)}

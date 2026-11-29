@@ -61,7 +61,7 @@ export const SETTINGS_GROUPS: Array<{ label: string; hint: string; tabs: Setting
     label: 'Operación',
     hint: 'Tu equipo, tus locales y tus ventas',
     tabs: [
-      { id: 'repartidores', label: 'Repartidores', icon: Bike },
+      { id: 'repartidores', label: 'Domiciliarios y encuestas', icon: Bike },
       { id: 'equipo', label: 'Equipo de cocina', icon: ChefHat },
       { id: 'sedes', label: 'Sedes', icon: Building2 },
       { id: 'mesas', label: 'Mesas y reservas', icon: Armchair },

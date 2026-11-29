@@ -2,23 +2,7 @@ import { PartialType } from '@nestjs/mapped-types';
 import { Transform } from 'class-transformer';
 import { CUSTOM_INSTRUCTIONS_MAX_LENGTH } from '../custom-instructions';
 import { CreateRestaurantDto } from './create-restaurant.dto';
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsBoolean,
-  IsIn,
-  IsInt,
-  IsLatitude,
-  IsLongitude,
-  IsNumber,
-  IsOptional,
-  IsString,
-  Matches,
-  Max,
-  MaxLength,
-  Min,
-  ValidateIf,
-} from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { MAX_DELIVERY_FEE, MAX_DELIVERY_FEE_PRESETS } from '../../orders/delivery-fee';
 import { RECOMMENDATION_MODES, type RecommendationMode } from '../recommendation-mode';
 import { RESERVATION_MODES, type ReservationMode } from '../../reservations/reservation-engine';
@@ -112,6 +96,18 @@ export class UpdateRestaurantDto extends PartialType(CreateRestaurantDto) {
   @IsOptional()
   @IsIn(RESERVATION_MODES, { message: 'El modo de reservas debe ser MANUAL o AUTO' })
   reservationMode?: ReservationMode;
+
+  // % de adelanto si la reserva incluye comida pre-ordenada (0 = sin adelanto)
+  @IsOptional()
+  @IsInt({ message: 'El porcentaje de adelanto debe ser un número entero' })
+  @Min(0, { message: 'El porcentaje de adelanto va de 0 a 100' })
+  @Max(100, { message: 'El porcentaje de adelanto va de 0 a 100' })
+  reservationDepositPercent?: number;
+
+  // Encuesta de satisfacción al entregar (cada domiciliario además debe tenerla habilitada)
+  @IsOptional()
+  @IsBoolean({ message: 'satisfactionSurveyEnabled debe ser verdadero o falso' })
+  satisfactionSurveyEnabled?: boolean;
 
   // Domicilio por distancia: coordenadas del local (null las quita y se apaga el cálculo por distancia)
   @IsOptional()

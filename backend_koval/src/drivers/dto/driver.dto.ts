@@ -23,6 +23,11 @@ export class CreateDriverDto {
   @ValidateIf((_, value) => value !== null)
   @IsUUID('all', { message: 'La sede no es válida' })
   branchId?: string | null;
+
+  /** Habilitar opción de encuesta: al entregar, ofrece la encuesta de satisfacción al cliente */
+  @IsOptional()
+  @IsBoolean()
+  surveyEnabled?: boolean;
 }
 
 export class UpdateDriverDto extends PartialType(CreateDriverDto) {

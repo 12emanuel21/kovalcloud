@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, Check, Loader2, RefreshCw, X } from 'lucide-react';
+import { CalendarDays, Check, Loader2, RefreshCw, Utensils, Wallet, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { formatCustomerPhone } from '@/lib/customer-phone';
 import { RESTAURANT_TIMEZONE } from '@/lib/business-hours';
@@ -21,6 +21,79 @@ interface Reservation {
   rejectionReason: string | null;
   table: { id: string; number: string; seats: number } | null;
   branch: { id: string; name: string } | null;
+  channel?: string;
+  /** Pre-pedido: sin seatNumber = para compartir */
+  preOrderItems?: PreOrderItem[] | null;
+  preOrderSubtotal?: number;
+  depositAmount?: number;
+  depositStatus?: 'NOT_REQUIRED' | 'PENDING' | 'PAID';
+}
+
+interface PreOrderItem {
+  seatNumber?: number;
+  guestName?: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  notes?: string;
+}
+
+const money = (value: number) => `$${Math.round(value).toLocaleString('es-CO')}`;
+
+/** Platos para compartir primero y luego cada puesto ("Puesto 1 · Juan") */
+function groupPreOrder(items: PreOrderItem[]): Array<{ label: string; items: PreOrderItem[] }> {
+  const groups: Array<{ label: string; items: PreOrderItem[] }> = [];
+  const shared = items.filter((item) => item.seatNumber === undefined || item.seatNumber === null);
+  if (shared.length) groups.push({ label: 'Para compartir', items: shared });
+  const seats = [...new Set(items.map((item) => item.seatNumber).filter((n): n is number => typeof n === 'number'))].sort((a, b) => a - b);
+  for (const seat of seats) {
+    const seatItems = items.filter((item) => item.seatNumber === seat);
+    const guest = seatItems.find((item) => item.guestName)?.guestName;
+    groups.push({ label: `Puesto ${seat}${guest ? ` · ${guest}` : ''}`, items: seatItems });
+  }
+  return groups;
+}
+
+function PreOrderBlock({ reservation }: { reservation: Reservation }) {
+  const items = Array.isArray(reservation.preOrderItems) ? reservation.preOrderItems : [];
+  if (items.length === 0) return null;
+  return (
+    <div className="mt-2 rounded-lg border border-slate-800 bg-slate-900/60 p-3" aria-label={`Comida pre-ordenada de ${reservation.customerName}`}>
+      <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+        <Utensils className="h-3.5 w-3.5 text-amber-300" /> Comida pre-ordenada
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {groupPreOrder(items).map((group) => (
+          <div key={group.label}>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{group.label}</p>
+            <ul className="text-xs text-slate-300">
+              {group.items.map((item, i) => (
+                <li key={i}>
+                  {item.quantity}x {item.name} · {money(item.unitPrice * item.quantity)}
+                  {item.notes ? <span className="text-slate-500"> ({item.notes})</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-300">
+        Subtotal <strong>{money(reservation.preOrderSubtotal ?? 0)}</strong>
+        {reservation.depositStatus && reservation.depositStatus !== 'NOT_REQUIRED' && (
+          <>
+            {' · '}Adelanto <strong>{money(reservation.depositAmount ?? 0)}</strong>{' '}
+            <span
+              className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${
+                reservation.depositStatus === 'PAID' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+              }`}
+            >
+              {reservation.depositStatus === 'PAID' ? 'Adelanto pagado' : 'Adelanto pendiente'}
+            </span>
+          </>
+        )}
+      </p>
+    </div>
+  );
 }
 
 const STATUS: Record<Reservation['status'], { label: string; className: string }> = {
@@ -75,6 +148,22 @@ export default function ReservationsPage() {
     };
   }, [load]);
 
+  const markDepositPaid = async (reservation: Reservation) => {
+    if (!base) return;
+    setBusyId(reservation.id);
+    setError(null);
+    try {
+      const res = await fetch(`${base}/${reservation.id}/deposit-paid`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) throw new Error(await apiErrorMessage(res, 'No se pudo marcar el adelanto'));
+      const updated: Reservation = await res.json();
+      setReservations((prev) => (prev ?? []).map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo marcar el adelanto');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const decide = async (reservation: Reservation, action: 'confirm' | 'reject') => {
     if (!base) return;
     let body: Record<string, unknown> = {};
@@ -106,7 +195,7 @@ export default function ReservationsPage() {
 
   const card = (r: Reservation) => (
     <li key={r.id} className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-950 p-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm font-bold text-white">{r.customerName}</p>
           <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATUS[r.status].className}`}>{STATUS[r.status].label}</span>
@@ -120,9 +209,23 @@ export default function ReservationsPage() {
         <p className="text-xs text-slate-500">{formatCustomerPhone(r.customerPhone)}</p>
         {r.notes && <p className="mt-1 text-xs text-amber-200/80">{r.notes}</p>}
         {r.rejectionReason && <p className="mt-1 text-xs text-rose-300/80">Motivo: {r.rejectionReason}</p>}
+        <PreOrderBlock reservation={r} />
       </div>
-      {r.status === 'PENDING' && (
-        <div className="flex shrink-0 gap-2">
+      {(r.status === 'PENDING' || r.depositStatus === 'PENDING') && (
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {r.depositStatus === 'PENDING' && r.status !== 'REJECTED' && r.status !== 'CANCELLED' && (
+            <button
+              type="button"
+              onClick={() => markDepositPaid(r)}
+              disabled={busyId === r.id}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-500/40 px-4 text-sm font-bold text-amber-300 transition hover:bg-amber-500/10 disabled:opacity-50"
+            >
+              <Wallet className="h-4 w-4" />
+              Marcar adelanto pagado
+            </button>
+          )}
+          {r.status === 'PENDING' && (
+          <>
           <button
             type="button"
             onClick={() => decide(r, 'confirm')}
@@ -141,6 +244,8 @@ export default function ReservationsPage() {
             <X className="h-4 w-4" />
             Rechazar
           </button>
+          </>
+          )}
         </div>
       )}
     </li>

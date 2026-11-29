@@ -37,6 +37,7 @@ const RESTAURANT_INTERNAL_FIELDS = [
   'reservationMode',
   'estimatedDailyOrders',
   'declaredTableCount',
+  'satisfactionSurveyEnabled',
 ] as const;
 
 type RestaurantInternalField = (typeof RESTAURANT_INTERNAL_FIELDS)[number];

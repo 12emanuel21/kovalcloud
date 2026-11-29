@@ -97,6 +97,11 @@ const OrderIntentSchema = z.object({
     .optional()
     .default(false)
     .describe('True si el cliente pide el menú, la carta, precios, opciones o qué venden (se envía la carta web en vivo)'),
+  /** Quiere escoger los platos de cada persona de su reserva: el sistema envía el formulario web */
+  sendReservationLink: z
+    .boolean()
+    .optional()
+    .describe('True si quiere reservar y escoger los platos de cada persona: el sistema envía el formulario web de reserva'),
   menuCategory: z
     .string()
     .optional()
