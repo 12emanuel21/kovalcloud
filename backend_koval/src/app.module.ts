@@ -20,6 +20,7 @@ import { BranchesModule } from './branches/branches.module';
 import { CustomersModule } from './customers/customers.module';
 import { SupportModule } from './support/support.module';
 import { PaymentsModule } from './payments/payments.module';
+import { ReservationsModule } from './reservations/reservations.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { PaymentsModule } from './payments/payments.module';
     CustomersModule,
     SupportModule,
     PaymentsModule,
+    ReservationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

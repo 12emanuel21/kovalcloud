@@ -9,6 +9,7 @@ import { Prisma, Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { maskSecret, sanitizeRestaurant, stripInternalRestaurantFields } from './sanitize-restaurant';
 import { publicStockView } from '../menu-items/stock-view';
+import { withAiUsageContext } from '../ai/ai-usage-context';
 import { cleanCustomInstructions } from './custom-instructions';
 import { UpdateRestaurantConfigDto } from './dto/update-restaurant-config.dto';
 import { isRestaurantClosed, parseBusinessHours } from './business-hours';
@@ -367,6 +368,8 @@ export class RestaurantsService {
         // Instrucciones especiales: undefined = no se toca; "" o null = se borran
         customInstructions: cleanCustomInstructions(updateRestaurantDto.customInstructions),
         recommendationMode: updateRestaurantDto.recommendationMode,
+        reservationsEnabled: updateRestaurantDto.reservationsEnabled,
+        reservationMode: updateRestaurantDto.reservationMode,
         // Domicilio por distancia: undefined = no se toca; coordenadas null = se apaga el motor
         latitude: updateRestaurantDto.latitude,
         longitude: updateRestaurantDto.longitude,
@@ -629,7 +632,7 @@ export class RestaurantsService {
     fs.writeFileSync(path.join(menuDir, `${id}.pdf`), fileBuffer);
     
     // 1. Extraer el JSON estructurado usando Gemini
-    const aiResult = await this.aiService.extractMenuFromPdf(fileBuffer);
+    const aiResult = await withAiUsageContext({ restaurantId: id }, () => this.aiService.extractMenuFromPdf(fileBuffer));
     
     // 2. Insertar en bloque usando transacción de Prisma
     return await this.prisma.$transaction(async (tx) => {

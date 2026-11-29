@@ -1302,6 +1302,8 @@ export default function MenuManagementPage() {
                     <div className="grid gap-2.5">
                       {category.items.map((item) => {
                         const isAvailable = item.isAvailable !== false;
+                        // Agotado por stock del día: solo se ve ese indicador (no "Disponible" a la vez)
+                        const soldOutByStock = Boolean(item.trackStock) && (item.stockQuantity ?? 0) <= 0;
                         const isToggling = togglingItemId === item.id;
                         const isDeleting = deletingItemId === item.id;
                         const isUploadingImage = uploadingImageId === item.id;
@@ -1349,6 +1351,7 @@ export default function MenuManagementPage() {
                               <div className="flex items-center gap-2 flex-wrap">
                                 <h4 className="font-semibold text-slate-100 text-sm">{item.name}</h4>
 
+                                {!soldOutByStock && (
                                 <button
                                   type="button"
                                   disabled={isToggling}
@@ -1371,6 +1374,7 @@ export default function MenuManagementPage() {
                                   )}
                                   <span>{isAvailable ? 'Disponible' : 'Agotado'}</span>
                                 </button>
+                                )}
                                 {item.isRecommended && (
                                   <span
                                     className="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-300"

@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  Armchair,
   Bike,
   Bot,
   Building2,
@@ -25,6 +26,7 @@ export type SettingsTab =
   | 'whatsapp'
   | 'domicilio'
   | 'sedes'
+  | 'mesas'
   | 'repartidores'
   | 'equipo'
   | 'apariencia'
@@ -60,6 +62,7 @@ export const SETTINGS_GROUPS: Array<{ label: string; hint: string; tabs: Setting
       { id: 'repartidores', label: 'Repartidores', icon: Bike },
       { id: 'equipo', label: 'Equipo de cocina', icon: ChefHat },
       { id: 'sedes', label: 'Sedes', icon: Building2 },
+      { id: 'mesas', label: 'Mesas y reservas', icon: Armchair },
     ],
   },
   {

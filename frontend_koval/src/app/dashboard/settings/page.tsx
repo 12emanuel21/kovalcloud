@@ -11,6 +11,7 @@ import { DeliveryFeePresetsCard, FlatDeliveryFeeCard } from './DeliveryFeeSettin
 import { BranchesSection } from './BranchesSection';
 import { CustomInstructionsCard } from './CustomInstructionsCard';
 import { RecommendationModeCard } from './RecommendationModeCard';
+import { ReservationSettingsCard, TablesCard } from './ReservationsSettings';
 import { AddressPaymentsCard, LocalDataCard } from './LocalDataCards';
 import { BusinessHoursCard, EmergencyCloseCard } from './ScheduleCards';
 import { MenuAppearanceCard, MenuLinkCard } from './MenuAppearanceCards';
@@ -124,6 +125,13 @@ function SettingsSection({
       return <TeamSection />;
     case 'sedes':
       return <BranchesSection />;
+    case 'mesas':
+      return (
+        <>
+          <ReservationSettingsCard restaurant={restaurant} onSaved={onSaved} />
+          <TablesCard />
+        </>
+      );
     case 'apariencia':
       return (
         <>

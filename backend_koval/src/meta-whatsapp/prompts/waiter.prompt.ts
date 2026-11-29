@@ -61,7 +61,7 @@ Averigua cómo quiere su pedido el cliente y llena orderType:
 - DINE_IN (quiere venir al local / comer aquí): es una RESERVA DE MESA. Pregunta cuántas personas son y a qué hora vienen, y llena reservation. Puede reservar con o sin pedir comida por adelantado.
 - TAKEAWAY (pasa a recoger): necesitas su nombre.
 - Pide los datos que falten juntos y sin emojis (ej: "¿A nombre de quién, a qué dirección y en qué barrio lo enviamos?").
-{BRANCHES_RULE}
+{BRANCHES_RULE}{RESERVATION_RULE}
 ## Regla 4 — Método de pago (domicilio y recoger)
 - Antes de cerrar debes saber si paga en efectivo o por transferencia. Pregúntalo de forma natural junto con los datos de entrega o justo antes de cerrar: "¿Pagas en efectivo al recibir o por transferencia?"
 - Llena paymentMethod: CASH = efectivo (contra entrega o al recoger); TRANSFER = transferencia (Nequi, Daviplata, Bancolombia...). Déjalo vacío si el cliente no lo ha dicho; nunca lo supongas.
@@ -189,6 +189,47 @@ ${RECOMMENDATION_LIMITS}
 `;
 }
 
+export interface ReservationSettings {
+  enabled: boolean;
+  mode: 'MANUAL' | 'AUTO';
+  /** Mesas activas con sus sillas */
+  tables: Array<{ number: string; seats: number; label?: string | null }>;
+  /** "sábado 29 de noviembre de 2026" (para calcular "mañana" o "el viernes") */
+  todayLabel: string;
+}
+
+/**
+ * Regla 3.2 (reservas de mesa por WhatsApp). Apagadas: el bot no toma reservas. Encendidas: pide
+ * fecha, hora, personas y nombre, y recomienda la mesa cuyas sillas encajan mejor. Sin configuración
+ * (undefined) no se agrega nada.
+ */
+export function buildReservationRule(settings: ReservationSettings | null | undefined): string {
+  if (!settings) return '';
+  if (!settings.enabled) {
+    return `
+## Regla 3.2 — Reservas de mesa
+- Este local no toma reservas por WhatsApp. Si el cliente quiere reservar, díselo con amabilidad y ofrécele pedir a domicilio, para recoger o venir directamente al local. No llenes reservation.
+`;
+  }
+  const tables = settings.tables
+    .map((t) => `${t.number.replace(/\s+/g, ' ').trim()}: ${t.seats} ${t.seats === 1 ? 'silla' : 'sillas'}${t.label?.trim() ? ` · ${t.label.replace(/\s+/g, ' ').trim()}` : ''}`)
+    .slice(0, 60);
+  const tablesText = tables.length
+    ? `- Mesas del local (número: sillas · tipo):\n${tables.map((t) => `  • Mesa ${t}`).join('\n')}\n- Recomienda la mesa cuyas sillas encajen mejor con el grupo: la más pequeña que alcance (pareja -> mesa de 2; grupo de 6 -> mesa de 6). Si ninguna alcanza, díselo y ofrécele dos mesas o hablar con el local. El sistema asigna la mesa final según la disponibilidad.`
+    : '- El local no ha cargado sus mesas: toma la reserva sin prometer una mesa específica.';
+  const modeText =
+    settings.mode === 'AUTO'
+      ? '- Si la hora está dentro del horario y hay una mesa libre, el sistema la confirma al instante; si no, le propone otra hora o la deja por confirmar.'
+      : '- La reserva queda POR CONFIRMAR: el restaurante le confirma por este WhatsApp en instantes. Nunca le digas que ya está confirmada.';
+  return `
+## Regla 3.2 — Reservas de mesa
+- Hoy es ${settings.todayLabel}. Úsalo solo para calcular fechas ("mañana", "el viernes"); no lo menciones.
+- Para reservar necesitas la fecha (reservation.date en formato AAAA-MM-DD), la hora (reservation.time, ej. "8:00 pm"), cuántas personas (reservation.people) y el nombre (customerName). Si hay varias sedes, también la sede (Regla 3.1). Pide lo que falte en un solo mensaje, sin emojis.
+${tablesText}
+${modeText}
+`;
+}
+
 /**
  * Regla 9.1: el pin de WhatsApp es opcional. Si el cliente lo envía por su cuenta, sirve como
  * dirección (el repartidor va con el mapa); nunca se pide ni define el valor del domicilio.
@@ -242,6 +283,8 @@ export interface WaiterPromptParams {
   /** Sedes activas (nombre y dirección); con 2 o más el cliente elige a cuál envía su pedido */
   branches?: BranchOption[];
   customInstructions?: string | null;
+  /** Reservas de mesa por WhatsApp; sin ella no se agrega la Regla 3.2 */
+  reservations?: ReservationSettings | null;
   /** Sugerencias del asistente (modo y productos marcados); sin ella no se agrega la Regla 2.1 */
   recommendation?: RecommendationSettings | null;
 }
@@ -256,6 +299,7 @@ export function buildWaiterSystemPrompt(params: WaiterPromptParams): string {
     '{DAY_PART}': params.dayPart,
     '{BRANCHES_RULE}': buildBranchesRule(params.branches ?? []),
     '{RECOMMENDATION_RULE}': buildRecommendationRule(params.recommendation),
+    '{RESERVATION_RULE}': buildReservationRule(params.reservations),
     '{LOCATION_PIN_RULE}': buildLocationPinRule(),
     '{TOXIC_CLOSE}': TOXIC_CLOSE_REPLY,
     '{PAUSE_TAG}': PAUSE_AND_ALERT_TAG,

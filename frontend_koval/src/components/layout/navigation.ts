@@ -8,6 +8,7 @@ import {
   Settings,
   QrCode,
   LifeBuoy,
+  CalendarDays,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -39,6 +40,7 @@ function getAllNavItems(restaurantId?: string): NavItem[] {
     { label: 'Gestión de Menú', href: '/dashboard/menu', icon: SquareMenu },
     { label: 'Pedidos', href: '/dashboard/orders', icon: ShoppingBag },
     { label: 'Chats', href: '/dashboard/chats', icon: MessagesSquare },
+    { label: 'Reservas', href: '/dashboard/reservations', icon: CalendarDays },
     { label: 'Códigos QR', href: '/dashboard/qr', icon: QrCode },
     {
       label: 'Monitor KDS',

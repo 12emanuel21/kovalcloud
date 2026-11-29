@@ -19,6 +19,8 @@ interface CartContextType {
   /** Quita varios platos de una vez (ej. los que el backend reporta agotados) */
   removeItems: (ids: string[]) => void;
   updateQuantity: (id: string, quantity: number) => void;
+  /** Stock diario: deja el producto en las unidades que quedan (nuevo tope; 0 lo quita) */
+  limitToStock: (id: string, available: number) => void;
   clearCart: () => void;
   totalCount: number;
   totalAmount: number;
@@ -103,6 +105,15 @@ export const CartProvider: React.FC<{ restaurantId: string; children: React.Reac
     );
   };
 
+  const limitToStock = (id: string, available: number) => {
+    const max = Math.max(0, Math.floor(available));
+    setItems((prevItems) =>
+      prevItems
+        .map((item) => (item.id === id ? { ...item, maxQuantity: max, quantity: Math.min(item.quantity, max) } : item))
+        .filter((item) => item.quantity > 0),
+    );
+  };
+
   const clearCart = () => {
     setItems([]);
     try {
@@ -123,6 +134,7 @@ export const CartProvider: React.FC<{ restaurantId: string; children: React.Reac
         removeItem,
         removeItems,
         updateQuantity,
+        limitToStock,
         clearCart,
         totalCount,
         totalAmount,

@@ -5,6 +5,7 @@ import { CreateRestaurantDto } from './create-restaurant.dto';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsLatitude,
@@ -20,6 +21,7 @@ import {
 } from 'class-validator';
 import { MAX_DELIVERY_FEE, MAX_DELIVERY_FEE_PRESETS } from '../../orders/delivery-fee';
 import { RECOMMENDATION_MODES, type RecommendationMode } from '../recommendation-mode';
+import { RESERVATION_MODES, type ReservationMode } from '../../reservations/reservation-engine';
 import {
   HEX_COLOR_PATTERN,
   MENU_COLOR_MODES,
@@ -101,6 +103,15 @@ export class UpdateRestaurantDto extends PartialType(CreateRestaurantDto) {
   @IsOptional()
   @IsIn(RECOMMENDATION_MODES, { message: 'El modo de recomendaciones debe ser AUTO, MANUAL u OFF' })
   recommendationMode?: RecommendationMode;
+
+  // Reservas de mesa por WhatsApp y su confirmación: MANUAL (por aprobar) o AUTO (dentro del horario)
+  @IsOptional()
+  @IsBoolean({ message: 'reservationsEnabled debe ser verdadero o falso' })
+  reservationsEnabled?: boolean;
+
+  @IsOptional()
+  @IsIn(RESERVATION_MODES, { message: 'El modo de reservas debe ser MANUAL o AUTO' })
+  reservationMode?: ReservationMode;
 
   // Domicilio por distancia: coordenadas del local (null las quita y se apaga el cálculo por distancia)
   @IsOptional()

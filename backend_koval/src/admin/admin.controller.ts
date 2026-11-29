@@ -6,6 +6,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { AdminService } from './admin.service';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 import { UpdateOwnerDto } from './dto/update-owner.dto';
+import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { SUDO_HEADER } from '../auth/sudo';
@@ -20,6 +21,21 @@ export class AdminController {
   @Get('restaurants')
   findAllRestaurants() {
     return this.adminService.findAllRestaurants();
+  }
+
+  // Consumo de IA y costos por restaurante (mes actual y últimos 30 días)
+  @Get('ai-usage')
+  aiUsage() {
+    return this.adminService.aiUsageReport();
+  }
+
+  // Perfil comercial: pedidos diarios estimados y mesas declaradas
+  @Patch('restaurants/:id/profile')
+  updateProfile(
+    @Param('id', ParseUUIDPipe) restaurantId: string,
+    @Body(new ValidationPipe({ whitelist: true, transform: true })) dto: UpdateRestaurantProfileDto,
+  ) {
+    return this.adminService.updateRestaurantProfile(restaurantId, dto);
   }
 
   // Soporte global: los cambios de estado/prioridad usan PATCH /restaurants/:id/tickets/:ticketId

@@ -12,7 +12,7 @@ import { RESTAURANT_TIMEZONE } from '../restaurants/business-hours';
 export const BUSINESS_DAY_START_HOUR = 5;
 
 /** Minutos de diferencia entre la hora local del restaurante y UTC en ese instante */
-function timeZoneOffsetMinutes(date: Date, timeZone: string): number {
+export function timeZoneOffsetMinutes(date: Date, timeZone: string): number {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {
       timeZone,

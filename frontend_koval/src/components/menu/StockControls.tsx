@@ -140,7 +140,7 @@ export function StockQuickControls({
                 : 'border-slate-700 bg-slate-900 text-slate-300'
           }`}
         >
-          {soldOut ? 'Agotado hoy' : low ? 'Quedan pocas' : 'Hoy'}
+          {soldOut ? 'Agotado por stock' : low ? 'Quedan pocas' : 'Hoy'}
         </span>
         <div className="flex items-center rounded-lg border border-slate-700 bg-slate-950" role="group" aria-label={`Unidades de ${item.name} hoy`}>
           <button

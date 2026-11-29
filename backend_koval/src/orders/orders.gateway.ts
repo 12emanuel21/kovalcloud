@@ -182,6 +182,12 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.emitToRestaurant(restaurantId, ['order_status_updated', 'order_updated'], order);
   }
 
+  /** Reserva nueva o con cambio de estado (bot o panel): la vista de Reservas se actualiza sola */
+  emitReservationUpdated(restaurantId: string, reservation: { id: string; status: string }) {
+    if (!this.server) return;
+    this.server.to(`restaurant_${restaurantId}`).emit('reservation_updated', { restaurantId, ...reservation });
+  }
+
   /**
    * Stock diario: un producto quedó con pocas unidades (product_low_stock) o agotado
    * (product_out_of_stock). Va a la sala del restaurante (dashboard / Kanban del dueño).

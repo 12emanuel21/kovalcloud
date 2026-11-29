@@ -52,10 +52,13 @@ export function buildQuickReply(
   restaurantName: string,
   menuUrl: string,
   dayPart: keyof typeof DAY_GREETING,
+  /** Con reservas por WhatsApp activas, una línea corta para ofrecerlas */
+  options: { reservationsEnabled?: boolean } = {},
 ): string {
   const link = `📲 Carta en vivo: ${menuUrl}`;
+  const reservations = options.reservationsEnabled ? '\n\nTambién puedes escribirme para reservar una mesa.' : '';
   if (intent === 'menu') {
-    return `¡Claro! Aquí tienes nuestra carta con fotos y disponibilidad en tiempo real:\n\n${link}\n\nPuedes armar tu pedido ahí o escribirme aquí qué quieres pedir.`;
+    return `¡Claro! Aquí tienes nuestra carta con fotos y disponibilidad en tiempo real:\n\n${link}\n\nPuedes armar tu pedido ahí o escribirme aquí qué quieres pedir.${reservations}`;
   }
-  return `¡Hola, ${DAY_GREETING[dayPart]}! 👋 Bienvenido a *${restaurantName}*.\n\n${link}\n\nPuedes pedir desde la carta o escribirme aquí qué se te antoja.`;
+  return `¡Hola, ${DAY_GREETING[dayPart]}! 👋 Bienvenido a *${restaurantName}*.\n\n${link}\n\nPuedes pedir desde la carta o escribirme aquí qué se te antoja.${reservations}`;
 }

@@ -29,6 +29,9 @@ import { ChatQueue } from './chat-queue';
 import { CustomersService, PRIVACY_NOTICE, withPrivacyNotice } from '../customers/customers.service';
 import { activeBranchesOf, matchBranchByName, resolveOrderBranchId } from '../branches/branch-routing';
 import { buildBranchQuestion, withBranchList } from './branch-choice';
+import { withAiUsageContext } from '../ai/ai-usage-context';
+import { RESERVATIONS_DISABLED_REPLY, handleBotReservation, todayLabel } from '../reservations/bot-reservations';
+import { resolveReservationMode } from '../reservations/reservation-engine';
 import { buildCategoryMenuMessage, findCategoryItems } from './category-menu';
 import { activeCompareAtPrice } from '../menu-items/menu-item-offer';
 import { resolveRecommendationMode } from '../restaurants/recommendation-mode';
@@ -76,6 +79,7 @@ import {
   needsPaymentMethod,
   orderTotal,
   toPrismaOrderType,
+  isReservation,
   toOrderPaymentMethod,
   withPaymentMethodQuestion,
 } from './order-flow';
@@ -960,7 +964,10 @@ export class MetaWhatsAppService {
         try {
           const audioBuffer = media.buffer ?? (await readChatMedia(restaurant.id, media.stored.file));
           if (audioBuffer) {
-            messageText = await this.aiService.transcribeAudio(audioBuffer, media.stored.mime);
+            const audioMime = media.stored.mime;
+            messageText = await withAiUsageContext({ restaurantId: restaurant.id }, () =>
+              this.aiService.transcribeAudio(audioBuffer, audioMime),
+            );
             this.logger.log(`🎙️ Audio transcrito con éxito: "${messageText}"`);
           }
         } catch (audioErr: any) {
@@ -1002,7 +1009,9 @@ export class MetaWhatsAppService {
         // darlo por cerrado (ej. jugo natural a domicilio). Sin instrucciones: acuse fijo, sin IA.
         const conflict =
           !botPaused && !alreadyOut && isSameCustomer && restaurant.customInstructions?.trim()
-            ? await this.reviewWebOrderRules(restaurant.customInstructions, order)
+            ? await withAiUsageContext({ restaurantId: restaurant.id }, () =>
+                this.reviewWebOrderRules(restaurant.customInstructions!, order),
+              )
             : null;
         if (conflict) {
           const conflictReply = withNotice(buildWebOrderConflictMessage(dailyNumber, name, conflict.customerMessage));
@@ -1137,7 +1146,11 @@ export class MetaWhatsAppService {
       //      "¿Confirmas?" no aplica: el mensaje sigue el flujo de confirmación.
       const quickIntent = detectQuickIntent(messageText);
       if (quickIntent && !hasPendingConfirmation(chatHistory)) {
-        const quickReply = withNotice(buildQuickReply(quickIntent, restaurant.name, menuWebUrl(restaurant), dayPartOf(new Date())));
+        const quickReply = withNotice(
+          buildQuickReply(quickIntent, restaurant.name, menuWebUrl(restaurant), dayPartOf(new Date()), {
+            reservationsEnabled: restaurant.reservationsEnabled === true,
+          }),
+        );
         this.logger.log(`⚡ [${restaurant.name}] Atajo de ${quickIntent === 'menu' ? 'carta' : 'saludo'} para [${senderNumber}] sin IA`);
         await this.sendTextMessage(targetPhoneId, targetToken, senderNumber, quickReply, isBaileys);
         await this.recordChat(restaurant.id, senderNumber, [userEntry(messageText.trim()), { role: CHAT_ROLE_MODEL, message: quickReply }]);
@@ -1163,7 +1176,26 @@ export class MetaWhatsAppService {
       const multiBranch = branches.length > 1;
       // Instrucciones especiales del local (Ajustes > Perfil): van al final del prompt
       const customInstructions = restaurant.customInstructions?.trim() || null;
+      // Reservas de mesa (Ajustes > Mesas y reservas): las mesas activas con sus sillas van al prompt.
+      // La columna siempre existe; sin ella (registros viejos en memoria) la IA se llama como antes
+      const reservationsOn = restaurant.reservationsEnabled === true;
+      const reservationSettings =
+        typeof restaurant.reservationsEnabled === 'boolean'
+          ? {
+              enabled: reservationsOn,
+              mode: resolveReservationMode(restaurant.reservationMode),
+              tables: reservationsOn
+                ? await this.prisma.restaurantTable.findMany({
+                    where: { restaurantId: restaurant.id, isActive: true },
+                    select: { number: true, seats: true, label: true },
+                    orderBy: [{ seats: 'asc' }, { number: 'asc' }],
+                  })
+                : [],
+              todayLabel: todayLabel(),
+            }
+          : null;
       const aiExtras = {
+        ...(reservationSettings ? { reservations: reservationSettings } : {}),
         ...(multiBranch ? { branches: branches.map(({ name, address }) => ({ name, address })) } : {}),
         ...(customInstructions ? { customInstructions } : {}),
         // Sugerencias del asistente (Ajustes > Asistente): el modo y los productos marcados disponibles.
@@ -1182,7 +1214,10 @@ export class MetaWhatsAppService {
 
       let aiResult: OrderIntent;
       try {
-        aiResult = await this.aiService.parseOrderIntent(messageText.trim(), menuString, chatHistory, restaurant.name, ...aiOptions);
+        // El consumo de tokens queda cargado a este restaurante (AiUsageLog)
+        aiResult = await withAiUsageContext({ restaurantId: restaurant.id }, () =>
+          this.aiService.parseOrderIntent(messageText.trim(), menuString, chatHistory, restaurant.name, ...aiOptions),
+        );
       } catch (error: any) {
         this.logger.error(`❌ La IA no pudo procesar el mensaje de ${senderNumber}: ${error?.message || error}`);
         const fallbackReply = withNotice(AI_FALLBACK_REPLY);
@@ -1305,6 +1340,26 @@ export class MetaWhatsAppService {
             // 6.05. La IA dio el pedido por listo sin sede: en vez del resumen, las sedes con su
             //       dirección y la pregunta (la respuesta de cierre de la IA no aplica todavía)
             finalResponse = buildBranchQuestion(branches, aiResult.orderType);
+          } else if (reservationSettings && isReservation(aiResult) && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
+            // 6.07. Reserva de mesa: apagada, se avisa; encendida, resumen con la mesa sugerida o registro
+            //       (AUTO confirma dentro del horario con mesa libre; MANUAL queda por confirmar)
+            finalResponse = !reservationsOn
+              ? RESERVATIONS_DISABLED_REPLY
+              : await handleBotReservation(
+                  this.prisma,
+                  {
+                    restaurant,
+                    customerName: aiResult.customerName?.trim() || 'Cliente WhatsApp',
+                    customerPhone: incomingMsg.from,
+                    partySize: aiResult.reservation?.people ?? 1,
+                    date: aiResult.reservation?.date,
+                    time: aiResult.reservation?.time,
+                    branch: chosenBranch ?? (branches.length === 1 ? branches[0] : null),
+                    preOrder: lines.map((line) => ({ quantity: line.quantity, name: line.name })),
+                    confirmed: Boolean(aiResult.customerConfirmed),
+                  },
+                  (reservation) => this.ordersGateway.emitReservationUpdated(restaurant.id, reservation),
+                );
           } else if (complete && aiResult.customerConfirmed) {
             // 6.1. El cliente aceptó la confirmación: registrar el pedido (total = productos + domicilio)
             const subtotal = orderTotal(lines);

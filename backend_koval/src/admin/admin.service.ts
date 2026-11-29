@@ -7,6 +7,10 @@ import { CreateTenantDto } from './dto/create-tenant.dto';
 import { UpdateOwnerDto } from './dto/update-owner.dto';
 import { OrdersGateway } from '../orders/orders.gateway';
 import { TwoFactorAuthService, type SudoCredentials } from '../auth/two-factor-auth.service';
+import { buildAiUsageReport, type AiUsageReport } from './ai-usage-report';
+import { usdCopRate } from '../ai/ai-pricing';
+import { localDateOf, localDateTime } from '../reservations/reservation-engine';
+import type { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
 
 const BCRYPT_ROUNDS = 10;
 /** Plan por defecto para los restaurantes creados desde el panel (creado por el seed) */
@@ -28,6 +32,42 @@ export class AdminService {
     private readonly ordersGateway: OrdersGateway,
     private readonly twoFactorAuth: TwoFactorAuthService,
   ) {}
+
+  /**
+   * Consumo de IA (Gemini) por restaurante: mes en curso (hora del local) y últimos 30 días, con tokens,
+   * costo estimado en USD y COP (TRM de AI_USD_COP_RATE), costo por pedido y proyección mensual.
+   */
+  async aiUsageReport(now = new Date()): Promise<AiUsageReport> {
+    const monthStart = localDateTime(`${localDateOf(now).slice(0, 8)}01`, 0, 0);
+    const since30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const usageSum = { promptTokens: true, completionTokens: true, totalTokens: true, estimatedCostUsd: true } as const;
+    const [restaurants, month, last30, orders30, tables] = await Promise.all([
+      this.prisma.restaurant.findMany({
+        select: { id: true, name: true, slug: true, estimatedDailyOrders: true, declaredTableCount: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.aiUsageLog.groupBy({ by: ['restaurantId'], where: { createdAt: { gte: monthStart } }, _count: { _all: true }, _sum: usageSum }),
+      this.prisma.aiUsageLog.groupBy({ by: ['restaurantId'], where: { createdAt: { gte: since30 } }, _count: { _all: true }, _sum: usageSum }),
+      this.prisma.order.groupBy({
+        by: ['restaurantId'],
+        where: { createdAt: { gte: since30 }, status: { not: 'CANCELLED' } },
+        _count: { _all: true },
+      }),
+      this.prisma.restaurantTable.groupBy({ by: ['restaurantId'], where: { isActive: true }, _count: { _all: true } }),
+    ]);
+    return buildAiUsageReport({ now, monthStart, usdCopRate: usdCopRate(), restaurants, month, last30, orders30, tables });
+  }
+
+  /** Perfil comercial del local (pedidos diarios estimados y mesas declaradas) */
+  async updateRestaurantProfile(restaurantId: string, dto: UpdateRestaurantProfileDto) {
+    const exists = await this.prisma.restaurant.findUnique({ where: { id: restaurantId }, select: { id: true } });
+    if (!exists) throw new NotFoundException('Restaurante no encontrado');
+    return this.prisma.restaurant.update({
+      where: { id: restaurantId },
+      data: { estimatedDailyOrders: dto.estimatedDailyOrders, declaredTableCount: dto.declaredTableCount },
+      select: { id: true, estimatedDailyOrders: true, declaredTableCount: true },
+    });
+  }
 
   /** Todos los tickets de soporte de la plataforma con su restaurante, del más reciente al más antiguo */
   findAllTickets() {

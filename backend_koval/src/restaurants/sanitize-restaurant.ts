@@ -31,7 +31,13 @@ export function maskSecret(secret: string | null | undefined): string | null {
 }
 
 /** Datos internos del local que no salen en la carta pública (solo los usa el asistente) */
-const RESTAURANT_INTERNAL_FIELDS = ['customInstructions', 'recommendationMode'] as const;
+const RESTAURANT_INTERNAL_FIELDS = [
+  'customInstructions',
+  'recommendationMode',
+  'reservationMode',
+  'estimatedDailyOrders',
+  'declaredTableCount',
+] as const;
 
 type RestaurantInternalField = (typeof RESTAURANT_INTERNAL_FIELDS)[number];
 

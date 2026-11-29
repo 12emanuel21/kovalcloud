@@ -104,7 +104,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   // "Pagar en línea" solo con el interruptor del dueño encendido Y las llaves completas
   const canPayOnline = isWompiEnabled && onlinePaymentsEnabled;
   const accent = ACCENT;
-  const { items, totalCount, totalAmount, updateQuantity, removeItem, removeItems, clearCart } = useCart();
+  const { items, totalCount, totalAmount, updateQuantity, limitToStock, removeItem, removeItems, clearCart } = useCart();
   const [internalOpen, setInternalOpen] = useState(false);
   const isOpen = open ?? internalOpen;
   const setIsOpen = (value: boolean) => (onOpenChange ? onOpenChange(value) : setInternalOpen(value));
@@ -296,7 +296,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         // quita si ya no hay) y el cliente reconfirma
         if (errorData.code === 'OUT_OF_STOCK' && Array.isArray(errorData.items)) {
           const shortages: Array<{ menuItemId: string; name: string; available: number }> = errorData.items;
-          for (const shortage of shortages) updateQuantity(shortage.menuItemId, shortage.available);
+          // Cantidad y tope local = lo que queda: el "+" se bloquea en el límite real
+          for (const shortage of shortages) limitToStock(shortage.menuItemId, shortage.available);
           setRemovedNotice(
             shortages
               .map((s) => (s.available > 0 ? `De ${s.name} solo quedan ${s.available}: ajustamos la cantidad.` : `${s.name} se agotó por hoy y lo quitamos.`))

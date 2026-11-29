@@ -34,6 +34,9 @@ export interface RestaurantSettings {
   flatDeliveryFee?: number | null;
   /** Sugerencias del asistente: AUTO (por defecto), MANUAL u OFF */
   recommendationMode?: 'AUTO' | 'MANUAL' | 'OFF' | string;
+  /** Reservas de mesa por WhatsApp y su confirmación */
+  reservationsEnabled?: boolean;
+  reservationMode?: 'MANUAL' | 'AUTO' | string;
   owner?: { id: string; email: string; role: string } | null;
   plan?: { id: string; name: string; price: number } | null;
 }

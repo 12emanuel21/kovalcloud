@@ -1,8 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { AiUsageService } from './ai-usage.service';
 import { generateObject, generateText, ModelMessage } from 'ai';
 import { google } from '@ai-sdk/google';
 import { z } from 'zod';
-import { buildWaiterSystemPrompt, sanitizeCustomInstructions, type RecommendationSettings } from '../meta-whatsapp/prompts/waiter.prompt';
+import {
+  buildWaiterSystemPrompt,
+  sanitizeCustomInstructions,
+  type RecommendationSettings,
+  type ReservationSettings,
+} from '../meta-whatsapp/prompts/waiter.prompt';
 import type { BranchOption } from '../meta-whatsapp/branch-choice';
 import { RESTAURANT_TIMEZONE } from '../restaurants/business-hours';
 import { isOverloadError, resolveModelChain, resolveTimeoutMs, runWithModelFallback } from './model-fallback';
@@ -60,6 +66,7 @@ const OrderIntentSchema = z.object({
       // Opcionales: una reserva a medio pedir (solo personas) no debe romper la respuesta
       people: z.number().optional().describe('Número de personas'),
       time: z.string().optional().describe('Hora de llegada, ej: "8:00 pm"'),
+      date: z.string().optional().describe('Fecha de la reserva en formato AAAA-MM-DD (si no la dijo, hoy)'),
     })
     .optional()
     .describe('Solo para DINE_IN'),
@@ -132,6 +139,9 @@ export function dayPartOf(date: Date, timeZone = RESTAURANT_TIMEZONE): 'mañana'
 export class AiService {
   private readonly logger = new Logger(AiService.name);
 
+  /** Registro de tokens/costo (opcional: sin él, p. ej. en tests, la IA funciona igual) */
+  constructor(@Optional() private readonly usage?: AiUsageService) {}
+
   /**
    * Llama a Gemini con la cadena de modelos (principal + respaldos): sin reintentos del SDK sobre
    * el mismo modelo saturado y con tiempo máximo por intento (10 s en la conversación).
@@ -141,7 +151,17 @@ export class AiService {
     call: (model: ReturnType<typeof google>, abortSignal: AbortSignal) => Promise<T>,
     timeoutMs = resolveTimeoutMs(),
   ): Promise<T> {
-    return runWithModelFallback(resolveModelChain(), (modelId, abortSignal) => call(google(modelId), abortSignal), {
+    // Cada respuesta exitosa deja su consumo (modelo que respondió, tokens y costo) sin esperar a la BD
+    const tracked = async (modelId: string, abortSignal: AbortSignal) => {
+      const result = await call(google(modelId), abortSignal);
+      try {
+        this.usage?.record(modelId, label, result);
+      } catch {
+        // El registro de consumo nunca afecta la respuesta
+      }
+      return result;
+    };
+    return runWithModelFallback(resolveModelChain(), tracked, {
       timeoutMs,
       logger: this.logger,
       label,
@@ -188,7 +208,12 @@ export class AiService {
      * branches: sedes activas con su dirección (con 2 o más, el cliente elige a cuál envía su pedido).
      * customInstructions: reglas del negocio escritas por el dueño (van al final del prompt).
      */
-    options: { branches?: BranchOption[]; customInstructions?: string | null; recommendation?: RecommendationSettings | null } = {},
+    options: {
+      branches?: BranchOption[];
+      customInstructions?: string | null;
+      recommendation?: RecommendationSettings | null;
+      reservations?: ReservationSettings | null;
+    } = {},
   ): Promise<OrderIntent> {
     this.logger.log('Parsing order intent for message: ' + userMessage);
 
@@ -210,6 +235,7 @@ export class AiService {
         branches: options.branches,
         customInstructions: options.customInstructions,
         recommendation: options.recommendation,
+        reservations: options.reservations,
       }),
       messages: [
         ...historyMessages,

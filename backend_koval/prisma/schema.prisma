@@ -85,6 +85,13 @@ model Restaurant {
   flatDeliveryFee     Int?
   // Sugerencias del asistente: AUTO (marcados o un acompañamiento compatible), MANUAL (solo marcados), OFF
   recommendationMode  String    @default("AUTO")
+  // Reservas de mesa por WhatsApp: apagadas por defecto. MANUAL = quedan por confirmar del local;
+  // AUTO = se confirman solas dentro del horario si hay una mesa libre con sillas suficientes
+  reservationsEnabled Boolean   @default(false)
+  reservationMode     String    @default("MANUAL")
+  // Perfil comercial (lo edita el SUPERADMIN): dimensiona el consumo de IA del local
+  estimatedDailyOrders Int?
+  declaredTableCount   Int?
   // Domicilio por distancia (pin GPS): coordenadas del local y tarifa escalonada por km.
   // Sin coordenadas el motor no se usa y aplican las zonas / la tarifa estándar.
   latitude            Float?
@@ -147,6 +154,9 @@ model Restaurant {
   autoReplies    AutoReply[]
   supportTickets SupportTicket[]
   chatHistories  ChatHistory[]
+  tables         RestaurantTable[]
+  reservations   Reservation[]
+  aiUsageLogs    AiUsageLog[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -411,6 +421,8 @@ model Branch {
 
   orders        Order[]
   deliveryZones DeliveryZone[]
+  tables        RestaurantTable[]
+  reservations  Reservation[]
   drivers       DeliveryDriver[]
   users         User[]
 
@@ -418,4 +430,77 @@ model Branch {
   updatedAt DateTime @updatedAt
 
   @@index([restaurantId])
+}
+
+// --- MESAS Y RESERVAS ---
+
+// Mesa del local con sus sillas: el bot recomienda la que mejor encaja con el grupo y las reservas
+// automáticas solo usan mesas libres con sillas suficientes
+model RestaurantTable {
+  id           String     @id @default(uuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  // Multisede: la mesa es de una sede (null = del local único / cualquiera)
+  branchId     String?
+  branch       Branch?    @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  number       String // "4", "Terraza 2"
+  seats        Int        @default(4)
+  label        String? // "Pareja", "Familiar", "Terraza"
+  isActive     Boolean    @default(true)
+
+  reservations Reservation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([restaurantId])
+}
+
+// Reserva de mesa (por WhatsApp o desde el panel). status: PENDING (por confirmar), CONFIRMED,
+// REJECTED, CANCELLED
+model Reservation {
+  id              String           @id @default(uuid())
+  restaurantId    String
+  restaurant      Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  branchId        String?
+  branch          Branch?          @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  tableId         String?
+  table           RestaurantTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  customerName    String
+  customerPhone   String
+  partySize       Int
+  reservedAt      DateTime
+  durationMinutes Int              @default(90)
+  status          String           @default("PENDING")
+  channel         String           @default("WHATSAPP")
+  notes           String?
+  // Pre-pedido de comida (Order DINE_IN) que trajo la reserva
+  orderId         String?
+  decidedAt       DateTime?
+  rejectionReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([restaurantId, reservedAt])
+  @@index([restaurantId, status])
+}
+
+// --- CONSUMO DE IA ---
+
+// Una fila por llamada exitosa a Gemini: tokens y costo estimado (tabla de tarifas en ai/ai-pricing.ts)
+model AiUsageLog {
+  id               String      @id @default(uuid())
+  restaurantId     String?
+  restaurant       Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  model            String
+  // Pedido, Transcripción, Revisión de pedido web, Carta en PDF
+  operation        String
+  promptTokens     Int
+  completionTokens Int
+  totalTokens      Int
+  estimatedCostUsd Float
+  createdAt        DateTime    @default(now())
+
+  @@index([restaurantId, createdAt])
 }
