@@ -22,7 +22,7 @@ export class SuperadminService {
     const since30 = new Date(now.getTime() - 30 * 86_400_000);
     const recentSince = new Date(now.getTime() - GEMINI_RECENT_HOURS * 3_600_000);
 
-    const [restaurants, ordersToday, ordersMonth, orders30, aiMonth, events, openTickets, database, redis, baileys] = await Promise.all([
+    const [restaurants, ordersToday, ordersMonth, orders30, aiMonth, events, openTickets, database, redis, baileys, newLeadsCount] = await Promise.all([
       this.prisma.restaurant.findMany({
         orderBy: { name: 'asc' },
         select: {
@@ -52,9 +52,10 @@ export class SuperadminService {
       pingDatabase(this.prisma),
       pingRedis(),
       fetchBaileysSessions(),
+      this.countNewLeads(),
     ]);
 
-    return buildCommandCenter({
+    const center = buildCommandCenter({
       now,
       monthStart,
       usdCopRate: usdCopRate(),
@@ -70,6 +71,17 @@ export class SuperadminService {
       baileys,
       openTickets,
     });
+    // Interesados de la landing sin atender (bandeja /admin/leads)
+    return { ...center, newLeadsCount };
+  }
+
+  /** Interesados en estado NEW; si la tabla aún no existe (migración pendiente) no tumba el Centro de Mando */
+  private async countNewLeads(): Promise<number> {
+    try {
+      return await this.prisma.commercialLead.count({ where: { status: 'NEW' } });
+    } catch {
+      return 0;
+    }
   }
 
   /**

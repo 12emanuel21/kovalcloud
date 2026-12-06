@@ -380,3 +380,16 @@ html:not(.dark) [data-theme="bistro-grill"] {
   font-weight: 700;
   letter-spacing: 0.01em;
 }
+
+/* ── Landing comercial (/) ──
+   El layout raíz pinta el body oscuro (panel); la landing es clara y con desplazamiento suave. */
+html:has(.landing-root) body {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.landing-root) {
+    scroll-behavior: smooth;
+  }
+}

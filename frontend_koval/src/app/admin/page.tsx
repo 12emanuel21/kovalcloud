@@ -9,6 +9,7 @@ import {
   Cloud,
   Database,
   ExternalLink,
+  Inbox,
   LifeBuoy,
   Loader2,
   LogIn,
@@ -84,6 +85,8 @@ interface CommandCenter {
     supportTickets: { open: number };
   };
   restaurants: CommandCenterRow[];
+  /** Interesados de la landing sin atender (estado NEW) */
+  newLeadsCount?: number;
 }
 
 /** Consolas externas (1 clic). Se configuran con NEXT_PUBLIC_LINK_* al construir el frontend */
@@ -379,14 +382,33 @@ export default function CommandCenterPage() {
             Toda la red KobePOS en vivo{data ? ` · actualizado ${new Date(data.generatedAt).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })}` : ''}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={refresh}
-          disabled={refreshing}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-700 px-3 text-sm text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Actualizar
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Interesados de la landing sin atender */}
+          {data && (
+            <Link
+              href="/admin/leads"
+              className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-semibold transition ${
+                data.newLeadsCount
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  : 'border-zinc-700 text-zinc-300 hover:bg-zinc-800'
+              }`}
+            >
+              <Inbox className="h-4 w-4" aria-hidden />
+              {data.newLeadsCount
+                ? `${data.newLeadsCount} ${data.newLeadsCount === 1 ? 'interesado nuevo' : 'interesados nuevos'}`
+                : 'Interesados'}
+              {data.newLeadsCount ? <span className="text-emerald-300/80">· Ver bandeja</span> : null}
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={refreshing}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-700 px-3 text-sm text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Actualizar
+          </button>
+        </div>
       </div>
 
       {error && (

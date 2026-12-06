@@ -16,6 +16,16 @@ CMD ["npm", "run", "dev"]
 # ---------- build: compila la app y quita devDependencies ----------
 FROM deps AS build
 ENV NEXT_TELEMETRY_DISABLED=1
+# Variables públicas: Next las incrusta en el bundle al compilar (el .env no entra a la imagen).
+# Llegan como build args desde docker-compose.prod.yml; vacías = valores por defecto del código.
+ARG NEXT_PUBLIC_SITE_URL=
+ARG NEXT_PUBLIC_LANDING_VIDEO_URL=
+ARG NEXT_PUBLIC_SALES_WHATSAPP=
+ARG NEXT_PUBLIC_LINK_AI_STUDIO=
+ARG NEXT_PUBLIC_LINK_GEMINI_BILLING=
+ARG NEXT_PUBLIC_LINK_META_BUSINESS=
+ARG NEXT_PUBLIC_LINK_CLOUDFLARE=
+ARG NEXT_PUBLIC_LINK_HETZNER=
 COPY . .
 RUN npm run build && npm prune --omit=dev
 

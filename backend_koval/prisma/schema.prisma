@@ -597,3 +597,30 @@ model SystemHealthEvent {
   @@index([service, resolvedAt])
   @@index([restaurantId, resolvedAt])
 }
+
+// Interesados que llegan desde la landing comercial (kobepos.com) y se gestionan en el SuperAdmin.
+// No pertenecen a ningún restaurante: son prospectos de venta.
+model CommercialLead {
+  id               String   @id @default(cuid())
+  // Dueño o persona de contacto
+  name             String
+  restaurantName   String
+  city             String
+  // WhatsApp en formato internacional solo con dígitos (573001234567)
+  phone            String
+  // "<20" | "20-50" | "50-100" | "100+"
+  dailyOrdersRange String?
+  // Plan que quiso cotizar desde la landing: "PLUS" | "PRO"
+  planInterest     String?
+  message          String?
+  // landing | tiktok | facebook ... (utm_source / ref de la publicidad)
+  source           String   @default("landing")
+  // NEW | CONTACTED | DEMO_SCHEDULED | WON | DISCARDED
+  status           String   @default("NEW")
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+}

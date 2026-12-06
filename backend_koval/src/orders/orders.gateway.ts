@@ -16,6 +16,7 @@ import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import type { TenantUser } from '../auth/tenant-access';
 import { redactOrderFinancials } from './order-visibility';
 import { isTokenRevoked } from '../auth/token-revocation';
+import { corsOrigin } from '../common/cors-origins';
 
 type SocketUser = TenantUser & { id: string };
 
@@ -24,9 +25,10 @@ const kitchenRoom = (restaurantId: string) => `restaurant_${restaurantId}_kitche
 /** Cocina de una sede (multisede): solo los pedidos de esa sede, sin datos financieros */
 export const branchKitchenRoom = (restaurantId: string, branchId: string) => `restaurant_${restaurantId}_kitchen_${branchId}`;
 
+// Mismos orígenes que la API REST (FRONTEND_URL, kobepos.com, www.kobepos.com...); la conexión exige JWT
 @WebSocketGateway({
   cors: {
-    origin: '*',
+    origin: corsOrigin,
   },
 })
 export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {

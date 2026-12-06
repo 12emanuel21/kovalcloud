@@ -26,6 +26,7 @@ import { FeedbackModule } from './feedback/feedback.module';
 import { HealthModule } from './health/health.module';
 import { PlansModule } from './plans/plans.module';
 import { SuperadminModule } from './superadmin/superadmin.module';
+import { LeadsModule } from './leads/leads.module';
 
 @Module({
   imports: [
@@ -63,6 +64,7 @@ import { SuperadminModule } from './superadmin/superadmin.module';
     HealthModule,
     PlansModule,
     SuperadminModule,
+    LeadsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

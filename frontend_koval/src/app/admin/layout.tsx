@@ -3,7 +3,7 @@
 import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, Cpu, LifeBuoy, Loader2, LogOut, ShieldCheck, Radar } from 'lucide-react';
+import { Building2, Cpu, Inbox, LifeBuoy, Loader2, LogOut, ShieldCheck, Radar } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { SudoProvider } from '@/context/SudoContext';
 import { homePathForRole } from '@/lib/roles';
@@ -12,6 +12,7 @@ const ADMIN_TABS = [
   { label: 'Centro de Mando', href: '/admin', icon: Radar },
   { label: 'Restaurantes', href: '/admin/restaurants', icon: Building2 },
   { label: 'Soporte Global', href: '/admin/tickets', icon: LifeBuoy },
+  { label: 'Interesados', href: '/admin/leads', icon: Inbox },
   { label: 'Consumo IA y Costos', href: '/admin/ai-usage', icon: Cpu },
 ];
 
