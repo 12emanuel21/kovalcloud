@@ -33,3 +33,6 @@ yarn-error.log*
 backups/
 *.dump
 backup_db.sh
+
+# Videos de la landing: pesados, se copian al servidor fuera de git
+frontend_koval/public/videos/*.mp4
