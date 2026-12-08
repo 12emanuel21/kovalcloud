@@ -1,6 +1,9 @@
 import makeWASocket, {
+  DEFAULT_CONNECTION_CONFIG,
   DisconnectReason,
   downloadMediaMessage,
+  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   normalizeMessageContent,
   useMultiFileAuthState,
   WAMessage,
@@ -14,7 +17,8 @@ import path from 'path';
 import { IncomingMedia, notifySessionNumber, notifySessionStatus, sendToNestjs, uploadMediaToNestjs } from './nestjsBridge';
 import { CONNECTED_REPORT, QR_REQUIRED_REPORT, SessionReportDeduper, closeReport, type SessionReport } from './sessionHealth';
 import { isDirectChatJid, isLidJid, learnFromOnWhatsApp, LID_PREFIX, LidStore, senderIdFor, type IncomingKey } from './lidResolver';
-import { isPermanentDisconnect, isStaleMessage, MAX_MESSAGE_AGE_MS, reconnectDelayMs } from './connectionPolicy';
+import { isPermanentDisconnect, isStaleMessage, MAX_MESSAGE_AGE_MS, reconnectDelayMs, shouldRetryUnpaired } from './connectionPolicy';
+import { formatVersion, VERSION_REJECTED_STATUS, WaVersionResolver, type WAVersionTuple } from './waVersion';
 
 dotenv.config();
 
@@ -49,6 +53,15 @@ function clearReconnectTimer(session: Session | undefined) {
 }
 
 const sessions = new Map<string, Session>();
+
+// Versión de WhatsApp Web en vivo (la fija de Baileys caduca y WhatsApp la rechaza con 405 sin dar QR)
+const waVersion = new WaVersionResolver({
+  bundled: DEFAULT_CONNECTION_CONFIG.version as WAVersionTuple,
+  fetchWaWeb: () => fetchLatestWaWebVersion({ timeout: 10_000 }),
+  fetchBaileysRepo: () => fetchLatestBaileysVersion({ timeout: 10_000 }),
+  envVersion: process.env.WA_WEB_VERSION,
+  log: (msg) => console.log(`[WhatsApp] ${msg}`),
+});
 
 /** Mismo tope que el backend (MAX_CHAT_MEDIA_BYTES): más grande no se descarga */
 const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
@@ -161,8 +174,16 @@ export async function connectToWhatsApp(restaurantId: string): Promise<Session> 
 
   const authPath = authPathFor(restaurantId);
   const { state, saveCreds } = await useMultiFileAuthState(authPath);
+  const { version } = await waVersion.get();
+  // Cerrada (logout) o reemplazada mientras se leían las credenciales o la versión: no se abre un socket
+  // huérfano (seguiría respondiendo con credenciales borradas y duplicaría las respuestas)
+  if (sessions.get(restaurantId) !== session) {
+    session.status = 'DISCONNECTED';
+    return session;
+  }
 
   const sock = makeWASocket({
+    version,
     auth: state,
     logger: pino({ level: 'silent' }),
     printQRInTerminal: false,
@@ -195,6 +216,12 @@ export async function connectToWhatsApp(restaurantId: string): Promise<Session> 
       session.status = 'DISCONNECTED';
 
       const statusCode = (lastDisconnect?.error as { output?: { statusCode?: number } })?.output?.statusCode;
+      // 405: WhatsApp rechazó la versión del cliente. La próxima conexión consulta la versión vigente
+      const versionRejected = statusCode === VERSION_REJECTED_STATUS;
+      if (versionRejected) {
+        waVersion.markRejected();
+        console.log(`⚠️ ${tag} WhatsApp rechazó la versión del cliente (${formatVersion(version)}): se consultará la vigente`);
+      }
       // Radar del SuperAdmin: caída, QR pendiente o conexión inestable (los cortes cortos no alertan)
       reportStatus(
         restaurantId,
@@ -219,10 +246,16 @@ export async function connectToWhatsApp(restaurantId: string): Promise<Session> 
       // Sin vincular (QR caducado sin escanear): no se reintenta para no dejar
       // sockets ociosos; el dueño genera uno nuevo desde el Dashboard.
       // restartRequired llega justo después de escanear el QR y sí debe reconectar.
+      // Un 405 no es un QR caducado (WhatsApp ni lo entregó): se reintenta con la versión vigente, con tope
       const isPaired = Boolean(state.creds.me);
-      if (!isPaired && statusCode !== DisconnectReason.restartRequired) {
-        console.log(`⌛ ${tag} QR sin escanear (${statusCode}). Sesión detenida hasta que se solicite de nuevo.`);
+      if (!isPaired && !shouldRetryUnpaired(statusCode, session.reconnectAttempts)) {
+        console.log(
+          versionRejected
+            ? `🛑 ${tag} WhatsApp sigue rechazando la versión (405) tras ${session.reconnectAttempts} reintentos: sin QR. Revisa WA_WEB_VERSION / Baileys.`
+            : `⌛ ${tag} QR sin escanear (${statusCode}). Sesión detenida hasta que se solicite de nuevo.`,
+        );
         session.sock = null;
+        session.reconnectAttempts = 0;
         return;
       }
 
@@ -271,7 +304,8 @@ export async function connectToWhatsApp(restaurantId: string): Promise<Session> 
 
   // Manejador de mensajes entrantes
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return;
+    // Solo el socket vigente responde (uno que se está cerrando no duplica respuestas)
+    if (type !== 'notify' || session.sock !== sock) return;
 
     for (const msg of messages) {
       if (!msg.message || msg.key.fromMe) continue;

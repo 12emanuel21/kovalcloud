@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPermanentDisconnect, isStaleMessage, messageTimestampMs, reconnectDelayMs } from './connectionPolicy';
+import {
+  isPermanentDisconnect,
+  isStaleMessage,
+  MAX_UNPAIRED_VERSION_RETRIES,
+  messageTimestampMs,
+  reconnectDelayMs,
+  shouldRetryUnpaired,
+} from './connectionPolicy';
 
 const NOW = Date.UTC(2026, 10, 15, 15, 0, 0);
 const secondsAgo = (s: number) => Math.floor((NOW - s * 1000) / 1000);
@@ -27,4 +34,14 @@ test('sesión cerrada, bloqueo o sesión reemplazada detienen el bucle; caídas 
   for (const code of [401, 403, 440]) assert.equal(isPermanentDisconnect(code), true, `código ${code}`);
   // 408 timeout / 428 cerrada / 500 sesión dañada / 503 servicio / 515 reinicio tras el QR
   for (const code of [408, 428, 500, 503, 515, undefined]) assert.equal(isPermanentDisconnect(code), false, `código ${code}`);
+});
+
+test('sin vincular: 515 tras escanear reintenta; el 405 reintenta con tope; QR caducado no', () => {
+  assert.equal(shouldRetryUnpaired(515, 0), true);
+  assert.equal(shouldRetryUnpaired(515, 20), true);
+  // 405 persistente: no queda en bucle infinito sin entregar QR
+  for (let n = 0; n < MAX_UNPAIRED_VERSION_RETRIES; n++) assert.equal(shouldRetryUnpaired(405, n), true, `intento ${n}`);
+  assert.equal(shouldRetryUnpaired(405, MAX_UNPAIRED_VERSION_RETRIES), false);
+  // QR caducado (408), cerrado (428) o sin código: se detiene hasta que lo pidan desde el Dashboard
+  for (const code of [408, 428, 500, undefined]) assert.equal(shouldRetryUnpaired(code, 0), false, `código ${code}`);
 });

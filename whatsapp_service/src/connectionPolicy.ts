@@ -1,4 +1,5 @@
 import { DisconnectReason } from '@whiskeysockets/baileys';
+import { VERSION_REJECTED_STATUS } from './waVersion';
 
 /**
  * Reglas de la sesión de WhatsApp Web separadas del socket (se prueban sin conectar):
@@ -44,4 +45,19 @@ export function isPermanentDisconnect(statusCode: number | undefined): boolean {
     statusCode === DisconnectReason.forbidden ||
     statusCode === DisconnectReason.connectionReplaced
   );
+}
+
+/** Sin vincular, un 405 (versión rechazada) se reintenta a lo sumo estas veces (~1,5 min con el backoff) */
+export const MAX_UNPAIRED_VERSION_RETRIES = 5;
+
+/**
+ * Sesión SIN vincular que se cierra: ¿se reintenta? Solo tras restartRequired (515, llega justo después de
+ * escanear el QR) o un 405 (WhatsApp ni entregó el QR; se reintenta con la versión vigente) hasta
+ * MAX_UNPAIRED_VERSION_RETRIES. Un QR caducado sin escanear no: el dueño genera otro desde el Dashboard.
+ * Las sesiones vinculadas no pasan por aquí (reintentan con backoff salvo isPermanentDisconnect).
+ */
+export function shouldRetryUnpaired(statusCode: number | undefined, retriesSoFar: number): boolean {
+  if (statusCode === DisconnectReason.restartRequired) return true;
+  if (statusCode === VERSION_REJECTED_STATUS) return retriesSoFar < MAX_UNPAIRED_VERSION_RETRIES;
+  return false;
 }

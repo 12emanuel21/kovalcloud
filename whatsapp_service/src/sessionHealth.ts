@@ -1,4 +1,5 @@
 import { DisconnectReason } from '@whiskeysockets/baileys';
+import { VERSION_REJECTED_STATUS } from './waVersion';
 
 /**
  * Estado de la sesión que se reporta al backend (Radar de Catástrofes del SuperAdmin). Lógica pura:
@@ -32,6 +33,18 @@ export function closeReport(
 ): SessionReport | null {
   if (statusCode === DisconnectReason.loggedOut) {
     return { state: 'DISCONNECTED', code: 'SESSION_DISCONNECTED', statusCode, reason: 'Sesión cerrada desde el teléfono (logged out): hay que escanear el QR de nuevo' };
+  }
+  // 405: WhatsApp rechaza la versión del cliente (ni reconecta ni entrega QR). El primer 405 ya
+  // reintenta con la versión vigente; si vuelve a fallar, alerta crítica: el bot está caído
+  if (statusCode === VERSION_REJECTED_STATUS) {
+    return context.reconnectAttempts >= 2
+      ? {
+          state: 'DISCONNECTED',
+          code: 'WA_VERSION_REJECTED',
+          statusCode,
+          reason: 'WhatsApp rechaza la versión del cliente (405) y no entrega QR: revisar la versión de WhatsApp Web / Baileys',
+        }
+      : null;
   }
   if (!context.isPaired && statusCode !== DisconnectReason.restartRequired) {
     return { ...QR_REQUIRED_REPORT, ...(statusCode ? { statusCode } : {}), reason: 'El QR caducó sin escanearse' };
