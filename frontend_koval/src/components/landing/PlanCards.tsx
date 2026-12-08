@@ -4,18 +4,21 @@ import { Check, Sparkles } from 'lucide-react';
 import type { PlanInterest } from '@/lib/landing';
 import { requestDemo } from './scroll';
 
+// Coherente con los módulos reales de cada plan (backend_koval/src/plans/plan-features.ts):
+// QR por mesa, caja y repartidores van en ambos; stock, reservas, encuestas, analítica y multisede son Pro.
 const PLANS: Array<{ id: PlanInterest; name: string; pitch: string; features: string[]; recommended?: boolean }> = [
   {
     id: 'PLUS',
     name: 'Plan Plus',
-    pitch: 'Para empezar a vender por WhatsApp con orden desde el primer día.',
+    pitch: 'Para vender en el salón y por WhatsApp con orden desde el primer día.',
     features: [
-      'Asistente de WhatsApp que atiende y toma pedidos',
-      'Carta digital con tus platos y precios',
-      'Tablero de pedidos en tiempo real',
-      'Domicilios con valor exacto por zona',
-      'Promociones gancho',
-      'Comandas impresas y comprobantes PDF',
+      'Menú QR por mesa con stand listo para imprimir',
+      'Pedidos por WhatsApp 24/7 con tu carta digital',
+      'Caja aprueba el pago antes de cocina',
+      'Domicilios con valor exacto en un toque',
+      'Despacho a repartidores con aviso al cliente',
+      'Promociones destacadas',
+      'Comanda impresa, ticket y comprobante PDF',
       '1 sede',
     ],
   },
@@ -27,10 +30,10 @@ const PLANS: Array<{ id: PlanInterest; name: string; pitch: string; features: st
     features: [
       'Todo lo del Plan Plus',
       'Varias sedes y monitor de cocina',
-      'Control de stock diario por plato',
+      'Stock diario por plato: nunca vendas agotados',
       'Reservas por mesa con adelanto',
-      'Encuestas de satisfacción',
-      'Reportes y analítica avanzada',
+      'Encuesta de 1 a 5 estrellas al entregar',
+      'Ventas en vivo: ticket promedio y platos estrella',
     ],
   },
 ];

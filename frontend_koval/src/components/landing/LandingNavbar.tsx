@@ -10,6 +10,7 @@ import { requestDemo, scrollToSection } from './scroll';
 
 const LINKS = [
   { id: 'como-funciona', label: 'Cómo funciona' },
+  { id: 'funciones', label: 'Funciones' },
   { id: 'nosotros', label: 'Nosotros' },
   { id: 'planes', label: 'Planes' },
 ];
@@ -23,10 +24,15 @@ export function LandingNavbar() {
   const panelHref = homePathForRole(user?.role);
 
   useEffect(() => {
-    // Solo desde eventos (al restaurar la posición o entrar con #demo el navegador también emite "scroll")
+    // Fondo sólido al bajar
     const onScroll = () => setScrolled(window.scrollY > 8);
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    // Estado inicial en el siguiente frame (página recargada a mitad de scroll), sin setState síncrono
+    const frame = requestAnimationFrame(onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', onScroll);
+    };
   }, []);
 
   const go = (id: string) => {

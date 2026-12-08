@@ -9,13 +9,14 @@ export function LandingFooter() {
         <div>
           <KobeLogo tone="dark" />
           <p className="mt-4 max-w-sm text-sm leading-relaxed">
-            Pedidos por WhatsApp, caja y cocina en un solo lugar. Hecho en Colombia para restaurantes de Latinoamérica.
+            Mesas con código QR, pedidos por WhatsApp 24/7, caja, cocina y repartidores en un solo lugar. Hecho en Colombia para restaurantes de Latinoamérica.
           </p>
         </div>
         <nav aria-label="Secciones">
           <p className="text-sm font-semibold text-white">Producto</p>
           <ul className="mt-3 space-y-2 text-sm">
             <li><a className="hover:text-white" href="#como-funciona">Cómo funciona</a></li>
+            <li><a className="hover:text-white" href="#funciones">Funciones</a></li>
             <li><a className="hover:text-white" href="#planes">Planes</a></li>
             <li><a className="hover:text-white" href="#demo">Solicitar demo</a></li>
           </ul>

@@ -207,7 +207,7 @@ export function LeadForm() {
             value={fields.message}
             onChange={set('message')}
             className={`${inputClass} min-h-24 resize-y py-3`}
-            placeholder="Ej. Se nos pierden pedidos en WhatsApp los fines de semana"
+            placeholder="Ej. Que las mesas pidan por QR y tener control de los domicilios"
           />
         </div>
         {/* Honeypot: fuera de la vista y del teclado; si llega con texto, el backend no lo guarda */}
