@@ -6,9 +6,12 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { randomBytes } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -18,10 +21,23 @@ import { Restaurant, Role, User } from '@prisma/client';
 import type { JwtPayload } from './strategies/jwt.strategy';
 import { sanitizeRestaurant } from '../restaurants/sanitize-restaurant';
 import { SUDO_SCOPE, SUDO_TOKEN_TTL_SECONDS, sudoTokenSecret, type SudoTokenPayload } from './sudo';
+import { LoginAttempts } from './login-attempts';
 
 /** Respuestas del login con 2FA (401 + code): el frontend pide o vuelve a pedir el código */
 export const LOGIN_TWO_FACTOR_REQUIRED = 'TWO_FACTOR_REQUIRED';
 export const LOGIN_TWO_FACTOR_INVALID = 'TWO_FACTOR_INVALID';
+
+/** Mismo costo que las contraseñas reales (bcrypt.hash(..., 10) en register y cambios de clave) */
+const BCRYPT_COST = 10;
+
+/**
+ * Hash de relleno: con un correo inexistente también se ejecuta bcrypt.compare, así el login tarda
+ * lo mismo exista o no la cuenta (sin él, la respuesta rápida revelaba qué correos están registrados).
+ */
+let dummyHash: Promise<string> | null = null;
+const getDummyHash = () => (dummyHash ??= bcrypt.hash(randomBytes(16).toString('hex'), BCRYPT_COST));
+
+const INVALID_CREDENTIALS = 'Credenciales incorrectas (correo o contraseña no válidos)';
 
 /** TOTP con ±1 ventana de 30 s de tolerancia (relojes de celular desfasados) */
 const totp = authenticator.clone({ window: 1 });
@@ -45,10 +61,16 @@ export function sanitizeUser<T extends User & { restaurant?: Restaurant | null }
 
 @Injectable()
 export class AuthService {
+  /** Fallos de login por correo (bloqueo temporal de la cuenta ante fuerza bruta repartida) */
+  readonly loginAttempts = new LoginAttempts();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
-  ) {}
+  ) {
+    // El hash de relleno se calcula al arrancar: el primer correo inexistente no tarda distinto
+    void getDummyHash();
+  }
 
   /**
    * Crea un usuario. Solo invocable por SUPERADMIN (protegido en el controlador):
@@ -102,20 +124,27 @@ export class AuthService {
     const { email, password } = loginDto;
     const normalizedEmail = email.toLowerCase().trim();
 
+    // 0. Correo bloqueado por demasiados fallos (aunque esta vez la contraseña sea correcta)
+    const lockedMs = this.loginAttempts.lockedFor(normalizedEmail);
+    if (lockedMs > 0) {
+      throw new HttpException(
+        `Demasiados intentos fallidos para esta cuenta. Intenta de nuevo en ${Math.ceil(lockedMs / 60_000)} min.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     // 1. Buscar usuario por correo incluyendo datos del restaurante
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
       include: { restaurant: true },
     });
 
-    if (!user) {
-      throw new UnauthorizedException('Credenciales incorrectas (correo o contraseña no válidos)');
-    }
-
-    // 2. Validar contraseña con bcrypt.compare
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('Credenciales incorrectas (correo o contraseña no válidos)');
+    // 2. Validar contraseña con bcrypt.compare (con un hash de relleno si el correo no existe:
+    //    mismo tiempo de respuesta, no se puede averiguar qué correos están registrados)
+    const isPasswordValid = await bcrypt.compare(password, user?.password ?? (await getDummyHash()));
+    if (!user || !isPasswordValid) {
+      this.loginAttempts.recordFailure(normalizedEmail);
+      throw new UnauthorizedException(INVALID_CREDENTIALS);
     }
 
     // Cuenta revocada por el dueño (Ajustes > Equipo). Tras validar la contraseña para no
@@ -137,6 +166,8 @@ export class AuthService {
         });
       }
       if (!isValidTotp(totpCode, user.twoFactorSecret)) {
+        // Un código 2FA equivocado también cuenta: frena adivinar el código con la contraseña robada
+        this.loginAttempts.recordFailure(normalizedEmail);
         throw new UnauthorizedException({
           statusCode: 401,
           error: 'Unauthorized',
@@ -147,6 +178,7 @@ export class AuthService {
     }
 
     // 3. Generar JWT firmado (incluye el tenant para filtrar datos por restaurante)
+    this.loginAttempts.reset(normalizedEmail);
     const accessToken = await this.issueAccessToken(user);
 
     return {
