@@ -87,7 +87,7 @@ import {
   toOrderPaymentMethod,
   withPaymentMethodQuestion,
 } from './order-flow';
-import { CartMemory, lostCartItems, MISSING_ITEMS_REPLY } from './cart-memory';
+import { fillFromDraft, isOrderClosing, missingOrderDataReply, OrderDraftMemory } from './order-draft';
 
 /**
  * Endpoint de envío de la sesión Baileys de un restaurante (multi-tenant).
@@ -174,8 +174,8 @@ export class MetaWhatsAppService {
   private readonly logger = new Logger(MetaWhatsAppService.name);
   private readonly botpressUrl = process.env.BOTPRESS_URL || 'http://localhost:3000';
   private readonly chatQueue = new ChatQueue();
-  /** Último carrito de cada chat: si la IA lo pierde al dar el pedido por listo, se recupera */
-  readonly cartMemory = new CartMemory();
+  /** Borrador del pedido de cada chat: si la IA olvida productos o datos al darlo por listo, se completan */
+  readonly orderDrafts = new OrderDraftMemory();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -1353,17 +1353,16 @@ export class MetaWhatsAppService {
       // Log de la estructura extraída por IA
       console.log('JSON Extraído por IA:', JSON.stringify(aiResult, null, 2));
 
-      // 5.0. Carrito perdido: la IA dio el domicilio/recoger por listo con items vacío (pasa cuando el
-      //      cliente solo responde nombre, dirección o pago). Se recupera el carrito del turno anterior
-      //      para que el resumen salga con los productos. Con items, se guarda como el carrito actual.
-      if (lostCartItems(aiResult)) {
-        const recovered = this.cartMemory.recall(restaurant.id, senderNumber, lastReset?.createdAt);
-        if (recovered) {
-          this.logger.warn(`🛒 La IA devolvió el carrito vacío para [${senderNumber}]: se recupera el anterior (${recovered.length} producto(s))`);
-          aiResult = { ...aiResult, items: recovered };
+      // 5.0. Borrador del pedido: la IA a veces olvida al dar el pedido por listo algo que el cliente ya
+      //      dijo (el carrito, el nombre, la dirección) y promete un resumen que el sistema no puede armar.
+      //      Se acumula lo que extrae en cada turno y, al cerrar un domicilio/recoger, se completa lo vacío.
+      const draft = this.orderDrafts.merge(restaurant.id, senderNumber, aiResult, lastReset?.createdAt);
+      if (isOrderClosing(aiResult)) {
+        const { ai: completed, restored } = fillFromDraft(aiResult, draft);
+        if (restored.length > 0) {
+          this.logger.warn(`🛒 La IA olvidó datos del pedido de [${senderNumber}]: se recuperan del borrador (${restored.join(', ')})`);
+          aiResult = completed;
         }
-      } else if (!aiResult.addToPreviousOrder && aiResult.items.length > 0) {
-        this.cartMemory.remember(restaurant.id, senderNumber, aiResult.items);
       }
 
       // 5.05. Protocolo anti-tóxico: insultos, amenazas o insistencia extrema fuera de política. La IA
@@ -1502,10 +1501,10 @@ export class MetaWhatsAppService {
                   },
                   (reservation) => this.ordersGateway.emitReservationUpdated(restaurant.id, reservation),
                 );
-          } else if (lines.length === 0 && needsPaymentMethod(aiResult) && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
-            // 6.08. Listo para confirmar pero sin productos (ni recuperados): se preguntan, nunca un
-            //       "te dejo el resumen" sin resumen
-            finalResponse = MISSING_ITEMS_REPLY;
+          } else if (!complete && needsPaymentMethod(aiResult) && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
+            // 6.08. Listo para confirmar pero incompleto (ni con el borrador): se pregunta lo que falta,
+            //       nunca un "te dejo el resumen" sin resumen
+            finalResponse = missingOrderDataReply(lines);
           } else if (complete && aiResult.customerConfirmed) {
             // 6.1. El cliente aceptó la confirmación: registrar el pedido (total = productos + domicilio)
             const subtotal = orderTotal(lines);
@@ -1588,8 +1587,8 @@ export class MetaWhatsAppService {
                 : await createOrder(this.prisma, new Set());
 
               this.logger.log(`✅ Orden confirmada y guardada en BD: ${newOrder.id} (${newOrder.orderType}, $${total})`);
-              // Pedido registrado: su carrito ya no se recupera para el siguiente
-              this.cartMemory.forget(restaurant.id, senderNumber);
+              // Pedido registrado: su borrador no se arrastra al siguiente
+              this.orderDrafts.forget(restaurant.id, senderNumber);
 
               // Turno del día (#07): la referencia que ven el cliente, el Kanban y el repartidor
               const dailyNumber = await dailyNumberOf(this.prisma, newOrder);
