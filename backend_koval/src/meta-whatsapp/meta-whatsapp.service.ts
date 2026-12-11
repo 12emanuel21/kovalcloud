@@ -87,7 +87,7 @@ import {
   toOrderPaymentMethod,
   withPaymentMethodQuestion,
 } from './order-flow';
-import { fillFromDraft, isOrderClosing, missingOrderDataReply, OrderDraftMemory } from './order-draft';
+import { claimsRegistered, fillFromDraft, isOrderClosing, isPlainAffirmative, missingOrderDataReply, OrderDraftMemory } from './order-draft';
 
 /**
  * Endpoint de envío de la sesión Baileys de un restaurante (multi-tenant).
@@ -1357,7 +1357,18 @@ export class MetaWhatsAppService {
       //      dijo (el carrito, el nombre, la dirección) y promete un resumen que el sistema no puede armar.
       //      Se acumula lo que extrae en cada turno y, al cerrar un domicilio/recoger, se completa lo vacío.
       const draft = this.orderDrafts.merge(restaurant.id, senderNumber, aiResult, lastReset?.createdAt);
-      if (isOrderClosing(aiResult)) {
+      // "Sí, perfecto" a secas justo después de un resumen con "¿Confirmas?" es la confirmación, aunque
+      // la IA no la marque (pasó: respondió "Pedido confirmado" con customerConfirmed = false)
+      if (
+        (aiResult.intent === 'ORDER' || aiResult.intent === 'RESERVATION') &&
+        !aiResult.customerConfirmed &&
+        hasPendingConfirmation(chatHistory) &&
+        isPlainAffirmative(messageText)
+      ) {
+        this.logger.warn(`✅ [${senderNumber}] aceptó el resumen ("${messageText.trim()}") y la IA no lo marcó: se toma como confirmación`);
+        aiResult = { ...aiResult, customerConfirmed: true, readyToConfirm: true };
+      }
+      if (isOrderClosing(aiResult, draft)) {
         const { ai: completed, restored } = fillFromDraft(aiResult, draft);
         if (restored.length > 0) {
           this.logger.warn(`🛒 La IA olvidó datos del pedido de [${senderNumber}]: se recuperan del borrador (${restored.join(', ')})`);
@@ -1501,10 +1512,15 @@ export class MetaWhatsAppService {
                   },
                   (reservation) => this.ordersGateway.emitReservationUpdated(restaurant.id, reservation),
                 );
-          } else if (!complete && needsPaymentMethod(aiResult) && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
-            // 6.08. Listo para confirmar pero incompleto (ni con el borrador): se pregunta lo que falta,
-            //       nunca un "te dejo el resumen" sin resumen
-            finalResponse = missingOrderDataReply(lines);
+          } else if (
+            !complete &&
+            aiResult.intent === 'ORDER' &&
+            aiResult.orderType !== 'DINE_IN' &&
+            (aiResult.readyToConfirm || aiResult.customerConfirmed)
+          ) {
+            // 6.08. Listo o aceptado pero incompleto (ni con el borrador): se pregunta lo que falta,
+            //       nunca un "te dejo el resumen" ni un "pedido registrado" sin pedido
+            finalResponse = missingOrderDataReply(aiResult, lines);
           } else if (complete && aiResult.customerConfirmed) {
             // 6.1. El cliente aceptó la confirmación: registrar el pedido (total = productos + domicilio)
             const subtotal = orderTotal(lines);
@@ -1610,7 +1626,8 @@ export class MetaWhatsAppService {
             //      La promoción BEFORE_CONFIRM va justo antes del resumen, una sola vez por conversación
             const confirmPromo = await promotionToOffer(this.prisma, promotions, 'BEFORE_CONFIRM', promotionCtx);
             finalResponse = [
-              aiResult.responseToUser,
+              // Aún no hay pedido: si la IA dice "pedido confirmado/registrado", se omite su frase
+              claimsRegistered(aiResult.responseToUser) ? null : aiResult.responseToUser,
               addOnLockedNotice,
               confirmPromo,
               buildConfirmationMessage(aiResult, lines, delivery, chosenBranch?.name),

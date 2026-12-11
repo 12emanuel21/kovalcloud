@@ -1,6 +1,7 @@
 import type { OrderIntent } from '../ai/ai.service';
 import { CHAT_SESSION_TTL_MS } from './chat-session';
 import type { OrderLine } from './order-flow';
+import { normalizeQuickText } from './quick-replies';
 
 /** Lo que el cliente ya dio en la conversación: productos y datos del pedido */
 export interface OrderDraft {
@@ -10,6 +11,7 @@ export interface OrderDraft {
   neighborhood?: string;
   branch?: string;
   paymentMethod?: OrderIntent['paymentMethod'];
+  orderType?: OrderIntent['orderType'];
 }
 
 const TEXT_FIELDS = ['customerName', 'deliveryAddress', 'neighborhood', 'branch'] as const;
@@ -22,7 +24,7 @@ interface Snapshot {
 const emptyDraft = (): OrderDraft => ({ items: [] });
 
 const hasContent = (draft: OrderDraft): boolean =>
-  draft.items.length > 0 || Boolean(draft.paymentMethod) || TEXT_FIELDS.some((field) => draft[field]);
+  draft.items.length > 0 || Boolean(draft.paymentMethod) || Boolean(draft.orderType) || TEXT_FIELDS.some((field) => draft[field]);
 
 /**
  * Borrador del pedido de cada conversación (restaurante + cliente).
@@ -67,6 +69,7 @@ export class OrderDraftMemory {
       if (value) draft[field] = value;
     }
     if (ai.paymentMethod) draft.paymentMethod = ai.paymentMethod;
+    if (ai.orderType) draft.orderType = ai.orderType;
 
     if (!hasContent(draft)) {
       this.drafts.delete(key);
@@ -93,12 +96,16 @@ export class OrderDraftMemory {
   }
 }
 
-/** Domicilio o recoger dado por listo (o aceptado), sin ser una adición: el pedido debe estar completo */
-export function isOrderClosing(ai: OrderIntent): boolean {
+/**
+ * Domicilio o recoger dado por listo (o aceptado), sin ser una adición: el pedido debe estar completo.
+ * El tipo puede venir del borrador: al aceptar ("sí, perfecto") la IA a veces lo omite.
+ */
+export function isOrderClosing(ai: OrderIntent, draft?: OrderDraft): boolean {
+  const orderType = ai.orderType ?? draft?.orderType;
   return (
     ai.intent === 'ORDER' &&
     !ai.addToPreviousOrder &&
-    (ai.orderType === 'DELIVERY' || ai.orderType === 'TAKEAWAY') &&
+    (orderType === 'DELIVERY' || orderType === 'TAKEAWAY') &&
     (ai.readyToConfirm || ai.customerConfirmed)
   );
 }
@@ -121,16 +128,47 @@ export function fillFromDraft(ai: OrderIntent, draft: OrderDraft): { ai: OrderIn
     filled.paymentMethod = draft.paymentMethod;
     restored.push('paymentMethod');
   }
+  if (!ai.orderType && draft.orderType) {
+    filled.orderType = draft.orderType;
+    restored.push('orderType');
+  }
   return { ai: filled, restored };
 }
 
+export const MISSING_ORDER_TYPE_REPLY = 'Antes de enviarte el resumen, ¿lo quieres a domicilio o para recoger? 😊';
 export const MISSING_ITEMS_REPLY = 'Antes de enviarte el resumen, ¿me confirmas qué productos quieres pedir? 😊';
 export const MISSING_ADDRESS_REPLY = 'Antes de enviarte el resumen, ¿me confirmas la dirección de entrega con el barrio? 📍';
 
 /**
- * Pedido listo pero incompleto (ni con el borrador): se pregunta lo que falta, nunca un "te dejo el
- * resumen" sin resumen. Sin productos, los productos; si no, en domicilio falta la dirección.
+ * Pedido listo o aceptado pero incompleto (ni con el borrador): se pregunta lo que falta, nunca un
+ * "te dejo el resumen" o un "pedido registrado" sin pedido. Orden: tipo, productos, dirección.
  */
-export function missingOrderDataReply(lines: OrderLine[]): string {
+export function missingOrderDataReply(ai: OrderIntent, lines: OrderLine[]): string {
+  if (ai.orderType !== 'DELIVERY' && ai.orderType !== 'TAKEAWAY') return MISSING_ORDER_TYPE_REPLY;
   return lines.length === 0 ? MISSING_ITEMS_REPLY : MISSING_ADDRESS_REPLY;
+}
+
+/** Palabras de un "sí" a secas ("si perfecto", "dale, confirmo", "listo 👍") */
+const AFFIRMATIVE_WORDS = new Set([
+  'si', 'sii', 'siii', 'sip', 'ok', 'okay', 'oki', 'vale', 'dale', 'listo', 'perfecto', 'perfecta', 'claro', 'correcto',
+  'confirmo', 'confirmado', 'confirmada', 'confirmar', 'exacto', 'eso', 'asi', 'esta', 'bien', 'de', 'una', 'va', 'hagale',
+  'hagamosle', 'ese', 'por', 'favor', 'porfa', 'porfavor', 'gracias', 'super', 'genial', 'todo', 'ya', 'es', 'mi', 'pedido',
+]);
+/** Palabras que convierten el "sí" en otra cosa ("sí, pero sin cebolla", "sí, agrégale...") */
+const AFFIRMATIVE_REQUIRED = new Set(['si', 'sii', 'siii', 'sip', 'ok', 'okay', 'oki', 'vale', 'dale', 'listo', 'perfecto', 'perfecta', 'claro', 'correcto', 'confirmo', 'confirmado', 'confirmada', 'confirmar', 'exacto', 'hagale', 'hagamosle']);
+
+/**
+ * El mensaje es solo una aceptación ("sí perfecto", "dale", "confirmo 👍"), sin cambios ni preguntas.
+ * Con un resumen pendiente ("¿Confirmas?") vale como confirmación aunque la IA no la marque.
+ */
+export function isPlainAffirmative(text: string | null | undefined): boolean {
+  if (!text || /[?¿]/.test(text)) return false;
+  const words = normalizeQuickText(text).split(/\s+/).filter(Boolean);
+  if (words.length === 0 || words.length > 8) return false;
+  return words.every((word) => AFFIRMATIVE_WORDS.has(word)) && words.some((word) => AFFIRMATIVE_REQUIRED.has(word));
+}
+
+/** La IA afirma que el pedido ya quedó registrado o confirmado (solo el sistema puede decirlo) */
+export function claimsRegistered(text: string | null | undefined): boolean {
+  return /\b(registrad[oa]s?|confirmad[oa]s?)\b/i.test(text ?? '');
 }

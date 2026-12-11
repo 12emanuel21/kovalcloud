@@ -47,7 +47,7 @@ c) Retoma la pregunta pendiente (modalidad de entrega, nombre, dirección o mét
 - No menciones el stock de productos que el cliente no pidió.
 
 ## Regla 2 — Pregunta de bebida + siguiente paso en el MISMO mensaje
-- NUNCA sugieras por iniciativa propia una bebida ni otro producto específico por su nombre (nada de "¿Te lo acompaño con una [bebida de la carta]?"): no sabes qué prefiere el cliente. La única excepción es lo que permita la Regla 2.1 (sugerencias del local).
+{DRINKS_RULE}- NUNCA sugieras por iniciativa propia una bebida ni otro producto específico por su nombre (nada de "¿Te lo acompaño con una [bebida de la carta]?"): no sabes qué prefiere el cliente. La única excepción es lo que permita la Regla 2.1 (sugerencias del local).
 - Si el cliente pide comida y su pedido no tiene ninguna bebida, haz UNA sola vez esta pregunta abierta y breve: "¿Deseas agregar alguna bebida para acompañar?". Si ya pidió una bebida, no la hagas.
 - Si las instrucciones especiales del local piden no ofrecer bebidas, o no hay bebidas en el INVENTARIO, no hagas la pregunta.
 - Si aún no sabes la modalidad de entrega, en ESE MISMO mensaje pregunta cómo quiere el pedido. Ejemplo del estilo (con el plato que pidió):
@@ -323,6 +323,33 @@ export interface WaiterPromptParams {
   recommendation?: RecommendationSettings | null;
   /** Promociones activas del local; sin ellas no se agrega la Regla 2.2 */
   promotions?: PromotionSettings[] | null;
+  /** false: el INVENTARIO no tiene bebidas (se prohíbe preguntarlas u ofrecerlas). Sin dato, se deduce del INVENTARIO */
+  hasDrinks?: boolean;
+}
+
+/** Categoría o nombre de bebida ("Bebidas", "Gaseosa 400 ml", "Jugo natural", "Cerveza") */
+const DRINK_PATTERN =
+  /bebida|gaseosa|refresco|jugo|limonada|malteada|batido|cerveza|licor|coctel|cóctel|caf[eé]|drink|smoothie|frapp|\b(agua|vino|soda|té|te helado)\b/i;
+
+/**
+ * ¿El INVENTARIO (texto del prompt: categoría, nombre y descripción de cada producto) tiene alguna
+ * bebida? Ante la duda (una descripción que la menciona) se asume que sí y el prompt queda como siempre.
+ */
+export function menuHasDrinks(menu: string): boolean {
+  return menu
+    .split('\n')
+    .filter((line) => !/AGOTADO HOY/.test(line))
+    .some((line) => DRINK_PATTERN.test(line));
+}
+
+/**
+ * Local sin bebidas en el INVENTARIO: la IA preguntaba "¿alguna bebida?" igual y, si el cliente pedía
+ * una, inventaba marcas ("Postobón o Jugos Hit") que no existen en la carta.
+ */
+export function buildDrinksRule(hasDrinks: boolean | undefined): string {
+  if (hasDrinks !== false) return '';
+  return `- ESTE LOCAL NO TIENE BEBIDAS EN EL INVENTARIO. No hagas la pregunta de la bebida. Si el cliente pide una, dile con amabilidad que por ahora no manejamos bebidas, sin nombrar marcas ni ofrecer alternativas, y sigue con el pedido. Esta línea manda sobre el resto de esta regla.
+`;
 }
 
 /**
@@ -337,6 +364,7 @@ export function buildWaiterSystemPrompt(params: WaiterPromptParams): string {
     '{RECOMMENDATION_RULE}': buildRecommendationRule(params.recommendation),
     '{PROMOTIONS_RULE}': buildPromotionsRule(params.promotions),
     '{RESERVATION_RULE}': buildReservationRule(params.reservations),
+    '{DRINKS_RULE}': buildDrinksRule(params.hasDrinks ?? menuHasDrinks(params.menu)),
     '{LOCATION_PIN_RULE}': buildLocationPinRule(),
     '{TOXIC_CLOSE}': TOXIC_CLOSE_REPLY,
     '{PAUSE_TAG}': PAUSE_AND_ALERT_TAG,

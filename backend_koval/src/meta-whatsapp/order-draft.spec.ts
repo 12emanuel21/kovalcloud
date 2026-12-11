@@ -4,8 +4,18 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AiService } from '../ai/ai.service';
 import { OrdersGateway } from '../orders/orders.gateway';
 import { CustomersService } from '../customers/customers.service';
-import { buildWaiterSystemPrompt } from './prompts/waiter.prompt';
-import { fillFromDraft, isOrderClosing, MISSING_ADDRESS_REPLY, MISSING_ITEMS_REPLY, OrderDraftMemory } from './order-draft';
+import { buildWaiterSystemPrompt, menuHasDrinks } from './prompts/waiter.prompt';
+import {
+  claimsRegistered,
+  fillFromDraft,
+  isOrderClosing,
+  isPlainAffirmative,
+  MISSING_ADDRESS_REPLY,
+  MISSING_ITEMS_REPLY,
+  MISSING_ORDER_TYPE_REPLY,
+  missingOrderDataReply,
+  OrderDraftMemory,
+} from './order-draft';
 
 const HOUR = 60 * 60 * 1000;
 const intent = (extra: Record<string, unknown> = {}) =>
@@ -74,6 +84,16 @@ describe('isOrderClosing y fillFromDraft', () => {
     expect(isOrderClosing(intent({ orderType: 'DINE_IN', readyToConfirm: true }))).toBe(false);
     expect(isOrderClosing(intent({ orderType: 'DELIVERY', readyToConfirm: true, addToPreviousOrder: true }))).toBe(false);
     expect(isOrderClosing(intent({ intent: 'QUESTION', orderType: 'DELIVERY', readyToConfirm: true }))).toBe(false);
+    // Al aceptar, la IA omitió el tipo: vale el del borrador
+    expect(isOrderClosing(intent({ customerConfirmed: true }), { items: [], orderType: 'DELIVERY' })).toBe(true);
+    expect(isOrderClosing(intent({ customerConfirmed: true }), { items: [] })).toBe(false);
+  });
+
+  it('missingOrderDataReply: primero el tipo, luego los productos, luego la dirección', () => {
+    const line = [{ menuItemId: 'a', name: 'A', quantity: 1, unitPrice: 1, subtotal: 1 }] as any;
+    expect(missingOrderDataReply(intent(), line)).toBe(MISSING_ORDER_TYPE_REPLY);
+    expect(missingOrderDataReply(intent({ orderType: 'DELIVERY' }), [])).toBe(MISSING_ITEMS_REPLY);
+    expect(missingOrderDataReply(intent({ orderType: 'DELIVERY' }), line)).toBe(MISSING_ADDRESS_REPLY);
   });
 
   it('completa solo lo vacío y dice qué recuperó', () => {
@@ -84,6 +104,45 @@ describe('isOrderClosing y fillFromDraft', () => {
     expect(ai.deliveryAddress).toBe('Calle 110');
     expect(ai.paymentMethod).toBe('TRANSFER');
     expect(restored).toEqual(['customerName', 'deliveryAddress']);
+  });
+});
+
+describe('isPlainAffirmative y claimsRegistered', () => {
+  it('"sí" a secas, con o sin emojis y cortesía', () => {
+    for (const text of ['si perfecto', 'Sí', 'dale 👍', 'Listo, ese es mi pedido', 'confirmo por favor', 'ok gracias', 'sí, así está bien']) {
+      expect(isPlainAffirmative(text)).toBe(true);
+    }
+  });
+
+  it('no es un "sí" a secas si cambia algo, pregunta o no acepta nada', () => {
+    for (const text of ['si pero sin cebolla', 'sí, agrégale una papa', '¿sí llega rápido?', 'gracias', 'por favor', 'no', '', 'si perfecto pago con transferencia']) {
+      expect(isPlainAffirmative(text)).toBe(false);
+    }
+  });
+
+  it('claimsRegistered detecta "pedido confirmado/registrado" pero no el "¿Confirmas?" del sistema', () => {
+    expect(claimsRegistered('¡Listo, Ronaldo! Pedido confirmado. 🙌')).toBe(true);
+    expect(claimsRegistered('Pedido registrado con éxito')).toBe(true);
+    expect(claimsRegistered('¡Perfecto! Te dejo el resumen 🙌')).toBe(false);
+    expect(claimsRegistered('¿Confirmas?')).toBe(false);
+  });
+});
+
+describe('Bebidas: carta sin bebidas', () => {
+  const noDrinks = 'ID: 1 | Categoría: Asados | Nombre: Bandeja Mixta | Precio: 32800\nID: 2 | Categoría: Perros | Nombre: Especial Hot Dog Miami | Precio: 12800 | Descripción: con aguacate';
+  const withDrinks = `${noDrinks}\nID: 3 | Categoría: Bebidas | Nombre: Postobón 400 ml | Precio: 4000`;
+
+  it('detecta bebidas por categoría o nombre (sin confundir "aguacate" con agua)', () => {
+    expect(menuHasDrinks(noDrinks)).toBe(false);
+    expect(menuHasDrinks(withDrinks)).toBe(true);
+    expect(menuHasDrinks('ID: 4 | Categoría: Otros | Nombre: Jugo de mora | Precio: 6000')).toBe(true);
+    expect(menuHasDrinks('ID: 5 | Categoría: Bebidas | Nombre: Limonada | Precio: 6000 | AGOTADO HOY')).toBe(false);
+  });
+
+  it('sin bebidas, el prompt prohíbe preguntarlas e inventar marcas; con bebidas, queda como siempre', () => {
+    const rule = 'ESTE LOCAL NO TIENE BEBIDAS EN EL INVENTARIO';
+    expect(buildWaiterSystemPrompt({ restaurantName: 'TE AMO MIAMI', dayPart: 'noche', menu: noDrinks })).toContain(rule);
+    expect(buildWaiterSystemPrompt({ restaurantName: 'TE AMO MIAMI', dayPart: 'noche', menu: withDrinks })).not.toContain(rule);
   });
 });
 
@@ -144,7 +203,7 @@ describe('Bot · la IA olvida productos o datos al dar el pedido por listo', () 
     send = jest.spyOn(service, 'sendTextMessage').mockResolvedValue({});
   });
 
-  const run = async (aiResult: Record<string, unknown>) => {
+  const run = async (aiResult: Record<string, unknown>, body = 'Ronaldo Jimenez, pago en efectivo') => {
     ai.parseOrderIntent.mockResolvedValueOnce(aiResult);
     await service.processIncomingWebhook(
       {
@@ -157,7 +216,7 @@ describe('Bot · la IA olvida productos o datos al dar el pedido por listo', () 
                 value: {
                   messaging_product: 'whatsapp',
                   metadata: { display_phone_number: '1', phone_number_id: '9988776655' },
-                  messages: [{ from: '573009876543', id: `wamid.${Math.random()}`, timestamp: '1700000000', type: 'text', text: { body: 'Ronaldo Jimenez, pago en efectivo' } }],
+                  messages: [{ from: '573009876543', id: `wamid.${Math.random()}`, timestamp: '1700000000', type: 'text', text: { body } }],
                 },
                 field: 'messages',
               },
@@ -231,6 +290,60 @@ describe('Bot · la IA olvida productos o datos al dar el pedido por listo', () 
   it('domicilio listo sin dirección en ningún turno: la pide en vez de prometer un resumen', async () => {
     const sent = await run(delivery([['bandeja', 1]], { deliveryAddress: undefined, paymentMethod: 'CASH', readyToConfirm: true, responseToUser: 'Te dejo el resumen 🙌' }));
     expect(sent).toBe(MISSING_ADDRESS_REPLY);
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  // El bot ya envió el resumen: el historial termina en "¿Confirmas?"
+  const withPendingSummary = () =>
+    prisma.chatHistory.findMany.mockResolvedValue([
+      { role: 'model', message: '🛵 *Domicilio* a: calle 30 carrera 34 apt 345\n• 1x Bandeja Mixta — $32.800\n\n¿Confirmas?', createdAt: new Date() },
+    ]);
+
+  it('caso real 3: "si perfecto" al resumen y la IA no marcó la confirmación → se registra igual (sin "Pedido confirmado" falso)', async () => {
+    await run(delivery([['bandeja', 1]], { customerName: 'Ronaldo Jimenez', paymentMethod: 'CASH', readyToConfirm: true }));
+    withPendingSummary();
+    const sent = await run(
+      delivery([], { customerName: 'ronaldo jimenez', paymentMethod: 'CASH', readyToConfirm: true, responseToUser: '¡Listo, Ronaldo! Pedido confirmado. 🙌' }),
+      'si perfecto',
+    );
+    expect(prisma.order.create).toHaveBeenCalledTimes(1);
+    expect(prisma.order.create.mock.calls[0][0].data.items.create).toEqual([expect.objectContaining({ menuItemId: 'bandeja', quantity: 1 })]);
+    expect(sent).toContain('✅');
+  });
+
+  it('caso real 3b: al aceptar, la IA omitió tipo, nombre y dirección → se completan del borrador y se registra', async () => {
+    await run(delivery([['bandeja', 1]], { customerName: 'Ronaldo Jimenez', paymentMethod: 'CASH', readyToConfirm: true }));
+    withPendingSummary();
+    await run(
+      { intent: 'ORDER', items: [], addToPreviousOrder: false, reservation: {}, readyToConfirm: true, customerConfirmed: true, responseToUser: '¡Listo, Ronaldo! Pedido registrado con éxito. 🛵' },
+      'si perfecto',
+    );
+    expect(prisma.order.create).toHaveBeenCalledTimes(1);
+    const data = prisma.order.create.mock.calls[0][0].data;
+    expect(data.orderType).toBe('DELIVERY');
+    expect(data.customerName).toBe('Ronaldo Jimenez');
+    expect(data.deliveryAddress).toBe('Calle 110 carrera 49 apt 345');
+  });
+
+  it('con un resumen pendiente, la IA dice "Pedido confirmado" pero el cliente cambió algo: no se registra y se omite esa frase', async () => {
+    await run(delivery([['bandeja', 1]], { customerName: 'Ana', paymentMethod: 'CASH', readyToConfirm: true }));
+    withPendingSummary();
+    const sent = await run(
+      delivery([['bandeja', 2]], { customerName: 'Ana', paymentMethod: 'CASH', readyToConfirm: true, responseToUser: '¡Pedido confirmado!' }),
+      'mejor que sean 2',
+    );
+    expect(prisma.order.create).not.toHaveBeenCalled();
+    expect(sent).not.toContain('Pedido confirmado');
+    expect(sent).toContain('2x Bandeja Mixta');
+    expect(sent).toContain('¿Confirmas');
+  });
+
+  it('aceptado sin tipo de pedido en ningún turno: pregunta domicilio o recoger, nunca "pedido registrado"', async () => {
+    const sent = await run(
+      { intent: 'ORDER', items: [{ productId: 'bandeja', quantity: 1 }], addToPreviousOrder: false, readyToConfirm: true, customerConfirmed: true, responseToUser: 'Pedido registrado con éxito' },
+      'si perfecto',
+    );
+    expect(sent).toBe(MISSING_ORDER_TYPE_REPLY);
     expect(prisma.order.create).not.toHaveBeenCalled();
   });
 
