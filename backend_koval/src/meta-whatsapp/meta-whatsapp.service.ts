@@ -88,10 +88,12 @@ import {
   withPaymentMethodQuestion,
 } from './order-flow';
 import {
+  applyConfirmedSummary,
   claimsRegistered,
   fillFromDraft,
   isOrderClosing,
   isPlainAffirmative,
+  lastBotMessage,
   missingOrderDataReply,
   needsMissingDataReply,
   OrderDraftMemory,
@@ -1365,16 +1367,30 @@ export class MetaWhatsAppService {
       //      dijo (el carrito, el nombre, la dirección) y promete un resumen que el sistema no puede armar.
       //      Se acumula lo que extrae en cada turno y, al cerrar un domicilio/recoger, se completa lo vacío.
       const draft = this.orderDrafts.merge(restaurant.id, senderNumber, aiResult, lastReset?.createdAt);
-      // "Sí, perfecto" a secas justo después de un resumen con "¿Confirmas?" es la confirmación, aunque
-      // la IA no la marque (pasó: respondió "Pedido confirmado" con customerConfirmed = false)
-      if (
-        (aiResult.intent === 'ORDER' || aiResult.intent === 'RESERVATION') &&
-        !aiResult.customerConfirmed &&
-        hasPendingConfirmation(chatHistory) &&
-        isPlainAffirmative(messageText)
-      ) {
-        this.logger.warn(`✅ [${senderNumber}] aceptó el resumen ("${messageText.trim()}") y la IA no lo marcó: se toma como confirmación`);
-        aiResult = { ...aiResult, customerConfirmed: true, readyToConfirm: true };
+      // 5.0.1. La confirmación se ancla al resumen. Lo que se registra al aceptar es exactamente lo que
+      //        mostró el último resumen con "¿Confirmas?" (la IA a veces olvida los productos o que era
+      //        una adición), y sin un resumen como último mensaje del bot no hay nada que confirmar
+      //        (pasó: "gracias" tras sumar una adición registró otra vez el pedido anterior).
+      const lastBot = lastBotMessage(chatHistory);
+      const asksConfirmation = Boolean(lastBot?.includes('¿Confirmas?'));
+      const plainYes = asksConfirmation && isPlainAffirmative(messageText);
+      if ((aiResult.intent === 'ORDER' || aiResult.intent === 'RESERVATION') && asksConfirmation && (aiResult.customerConfirmed || plainYes)) {
+        const summary = aiResult.intent === 'ORDER' ? this.orderDrafts.pendingSummary(restaurant.id, senderNumber, lastBot) : null;
+        if (summary && (aiResult.items.length === 0 || plainYes)) {
+          this.logger.warn(`✅ [${senderNumber}] aceptó el resumen ("${messageText.trim()}"): se registra lo que mostró el resumen`);
+          aiResult = applyConfirmedSummary(aiResult, summary);
+        } else if (!aiResult.customerConfirmed) {
+          // "Sí, perfecto" a secas al resumen es la confirmación, aunque la IA no la marque
+          this.logger.warn(`✅ [${senderNumber}] aceptó el resumen ("${messageText.trim()}") y la IA no lo marcó: se toma como confirmación`);
+          aiResult = { ...aiResult, customerConfirmed: true, readyToConfirm: true };
+        }
+      } else if (aiResult.intent === 'ORDER' && aiResult.customerConfirmed && lastBot !== null && !asksConfirmation) {
+        // Si la IA además dice "registrado" sin un pedido reciente, se le muestra el resumen (o lo que falte)
+        const claims = claimsRegistered(aiResult.responseToUser);
+        const lastOrderAt = claims ? await this.lastOrderCreatedAt(restaurant.id, senderNumber) : null;
+        const claimIsTrue = lastOrderAt !== null && Date.now() - lastOrderAt.getTime() < DUPLICATE_ORDER_WINDOW_MS;
+        this.logger.warn(`🚫 [${senderNumber}] la IA marcó una confirmación sin resumen pendiente: no se registra nada`);
+        aiResult = { ...aiResult, customerConfirmed: false, readyToConfirm: claims && !claimIsTrue };
       }
       if (isOrderClosing(aiResult, draft)) {
         const { ai: completed, restored } = fillFromDraft(aiResult, draft);
@@ -1421,6 +1437,8 @@ export class MetaWhatsAppService {
       // 6. Flujo de pedido / reserva con confirmación estricta.
       //    El backend decide con los datos (no solo con el flag de la IA) y calcula el total con precios de la BD.
       let finalResponse = aiResult.responseToUser;
+      // Resumen (de pedido o de adición) que se envía en este turno: queda pendiente de confirmar
+      let summaryShown: OrderIntent | null = null;
 
       // El matching de ítems y el armado del pedido nunca deben dejar al bot callado: si algo falla
       // (dato inesperado de la IA, error de BD), se responde con lo que dijo la IA o un respaldo
@@ -1459,6 +1477,13 @@ export class MetaWhatsAppService {
             finalResponse = buildAddOnRegisteredMessage(addOnLines, addOnTarget.dailyNumber, newTotal);
           } else if (aiResult.readyToConfirm) {
             finalResponse = `${aiResult.responseToUser}\n\n${buildAddOnConfirmationMessage(addOnLines, addOnTarget.dailyNumber)}`.trim();
+            summaryShown = { ...aiResult, addToPreviousOrder: true };
+          }
+        } else if (addOnTarget && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
+          // Quiere sumar al pedido registrado, pero la IA no puso el producto: se pregunta cuál (si la IA
+          // está preguntando algo, su respuesta se respeta)
+          if (needsMissingDataReply(aiResult)) {
+            finalResponse = `¿Qué producto quieres agregar a tu pedido ${formatDailyNumber(addOnTarget.dailyNumber)}? 😊`;
           }
         } else if (aiResult.intent === 'ORDER' || aiResult.intent === 'RESERVATION') {
           const lines = buildOrderLines(aiResult.items, menuItems);
@@ -1624,7 +1649,9 @@ export class MetaWhatsAppService {
               const stockAlerts = stockAlertsOf(stockLevels);
               if (stockAlerts.length > 0) this.ordersGateway.emitStockAlerts(restaurant.id, stockAlerts);
 
-              finalResponse = `${aiResult.responseToUser}\n\n${buildRegisteredMessage(aiResult, dailyNumber, chosenBranch?.name, deliveryFeePending)}`.trim();
+              // "Te dejo el resumen" de la IA no aplica: el pedido ya quedó registrado
+              const closing = /resumen/i.test(aiResult.responseToUser ?? '') ? '' : aiResult.responseToUser;
+              finalResponse = `${closing}\n\n${buildRegisteredMessage(aiResult, dailyNumber, chosenBranch?.name, deliveryFeePending)}`.trim();
 
               // Cobro: efectivo sin cuentas; transferencia con los datos de pago del local y el comprobante.
               // Domicilio pendiente: los datos de pago llegan con el valor del domicilio (aún no hay total).
@@ -1645,6 +1672,7 @@ export class MetaWhatsAppService {
               .filter((part) => part?.trim())
               .join('\n\n')
               .trim();
+            summaryShown = aiResult;
           }
           // 6.3. Si faltan datos, la respuesta de la IA ya está pidiendo lo que falta
         }
@@ -1708,6 +1736,8 @@ export class MetaWhatsAppService {
         finalResponse = withMenuLink(finalResponse, menuWebUrl(restaurant));
       }
       finalResponse = withNotice(finalResponse);
+      // El resumen de este turno (o ninguno) es el que un "sí" del cliente confirmará
+      this.orderDrafts.setPendingSummary(restaurant.id, senderNumber, summaryShown, finalResponse);
       if (aiResult.sendMenuPdf) {
         const menuPdfPath = path.join(process.cwd(), 'uploads', 'menus', `${restaurant.id}.pdf`);
         if (fs.existsSync(menuPdfPath)) {

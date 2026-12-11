@@ -240,7 +240,8 @@ describe('Pin de ubicación de WhatsApp', () => {
         const at = (m: number) => new Date(Date.now() - m * 60_000);
         const history = [
           { role: 'user', message: '📍 Ubicación compartida: (10.99, -74.81)', createdAt: at(pinMinutesAgo) },
-          { role: 'model', message: 'Listo', createdAt: at(pinMinutesAgo - 1) },
+          // Resumen enviado: solo un resumen con "¿Confirmas?" se puede confirmar
+          { role: 'model', message: '🛵 *Domicilio* a: tu ubicación compartida\n• 1x Perro — $20.000\n\n¿Confirmas?', createdAt: at(pinMinutesAgo - 1) },
           { role: 'user', message: 'quiero otro perro', createdAt: at(2) },
         ];
         prisma.chatHistory.findMany.mockResolvedValue([...history].reverse());

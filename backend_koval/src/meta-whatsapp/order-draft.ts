@@ -50,6 +50,8 @@ export class OrderDraftMemory {
   private readonly drafts = new Map<string, Snapshot>();
   /** Carrito del último pedido registrado de cada chat: la IA lo sigue viendo en el historial y lo repite */
   private readonly registered = new Map<string, { signature: string; at: number }>();
+  /** Último resumen con "¿Confirmas?" enviado a cada chat: el texto exacto y el pedido que muestra */
+  private readonly summaries = new Map<string, { message: string; ai: OrderIntent; at: number }>();
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -94,10 +96,34 @@ export class OrderDraftMemory {
     return { ...draft, items: draft.items.map((item) => ({ ...item })) };
   }
 
+  /**
+   * Respuesta enviada en este turno. Con `summary` (resumen de pedido o de adición) queda pendiente de
+   * confirmar; sin él, cualquier resumen anterior deja de estar pendiente.
+   */
+  setPendingSummary(restaurantId: string, customerPhone: string, summary: OrderIntent | null, message: string): void {
+    const key = this.key(restaurantId, customerPhone);
+    this.summaries.delete(key);
+    if (!summary) return;
+    if (this.summaries.size >= this.maxEntries) {
+      const oldest = this.summaries.keys().next().value;
+      if (oldest !== undefined) this.summaries.delete(oldest);
+    }
+    this.summaries.set(key, { message: message.trim(), ai: { ...summary, items: summary.items.map((item) => ({ ...item })) }, at: this.now() });
+  }
+
+  /** Pedido del resumen pendiente, solo si el último mensaje del bot es ese mismo resumen */
+  pendingSummary(restaurantId: string, customerPhone: string, lastBotMessage: string | null | undefined): OrderIntent | null {
+    const pending = this.summaries.get(this.key(restaurantId, customerPhone));
+    if (!pending || this.now() - pending.at > this.ttlMs) return null;
+    if ((lastBotMessage ?? '').trim() !== pending.message) return null;
+    return { ...pending.ai, items: pending.ai.items.map((item) => ({ ...item })) };
+  }
+
   /** Pedido registrado: se descarta el borrador y se recuerda su carrito para no revivirlo */
   forget(restaurantId: string, customerPhone: string, registeredItems: OrderIntent['items'] = []): void {
     const key = this.key(restaurantId, customerPhone);
     this.drafts.delete(key);
+    this.summaries.delete(key);
     if (registeredItems.length === 0) return;
     if (!this.registered.has(key) && this.registered.size >= this.maxEntries) {
       const oldest = this.registered.keys().next().value;
@@ -201,4 +227,32 @@ export function needsMissingDataReply(ai: OrderIntent): boolean {
 /** La IA afirma que el pedido ya quedó registrado o confirmado (solo el sistema puede decirlo) */
 export function claimsRegistered(text: string | null | undefined): boolean {
   return /\b(registrad[oa]s?|confirmad[oa]s?)\b/i.test(text ?? '');
+}
+
+/**
+ * El cliente aceptó un resumen: se registra exactamente lo que ese resumen mostró (productos, tipo,
+ * datos y si era una adición), con la respuesta de la IA de este turno.
+ */
+export function applyConfirmedSummary(ai: OrderIntent, summary: OrderIntent): OrderIntent {
+  const defined = <T>(value: T | undefined, fallback: T | undefined) => (value === undefined ? fallback : value);
+  return {
+    ...ai,
+    intent: 'ORDER',
+    items: summary.items.map((item) => ({ ...item })),
+    addToPreviousOrder: summary.addToPreviousOrder,
+    orderType: defined(summary.orderType, ai.orderType),
+    customerName: defined(summary.customerName, ai.customerName),
+    deliveryAddress: defined(summary.deliveryAddress, ai.deliveryAddress),
+    neighborhood: defined(summary.neighborhood, ai.neighborhood),
+    branch: defined(summary.branch, ai.branch),
+    paymentMethod: defined(summary.paymentMethod, ai.paymentMethod),
+    readyToConfirm: true,
+    customerConfirmed: true,
+  };
+}
+
+/** Último mensaje del bot en el historial (null si no hay) */
+export function lastBotMessage(history: Array<{ role: string; message: string }>): string | null {
+  for (let i = history.length - 1; i >= 0; i--) if (history[i].role === 'model') return history[i].message;
+  return null;
 }
