@@ -3,6 +3,8 @@ import { AiService } from './ai.service';
 import {
   AllModelsUnavailableError,
   isOverloadError,
+  isRetiredModelError,
+  resetRetiredModels,
   resolveModelChain,
   resolveTimeoutMs,
   runWithModelFallback,
@@ -26,7 +28,7 @@ const silentLogger = { warn: jest.fn() };
 
 describe('Cadena de modelos de Gemini', () => {
   it('orden por defecto y configurable por env (GEMINI_MODEL + GEMINI_FALLBACK_MODEL)', () => {
-    expect(resolveModelChain({})).toEqual(['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']);
+    expect(resolveModelChain({})).toEqual(['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite']);
     expect(resolveModelChain({ GEMINI_MODEL: 'gemini-2.5-pro', GEMINI_FALLBACK_MODEL: ' gemini-2.0-flash , gemini-2.5-pro ' })).toEqual([
       'gemini-2.5-pro',
       'gemini-2.0-flash',
@@ -79,6 +81,44 @@ describe('Cadena de modelos de Gemini', () => {
   });
 });
 
+describe('Modelo retirado (404)', () => {
+  beforeEach(() => resetRetiredModels());
+  afterAll(() => resetRetiredModels());
+  // Error real de Google del 11-dic-2026 con el respaldo gemini-2.5-flash-lite
+  const retired = () =>
+    Object.assign(new Error('This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite'), {
+      name: 'AI_APICallError',
+      statusCode: 404,
+    });
+
+  it('se reconoce como modelo retirado, no como saturación ni como un JSON inválido', () => {
+    expect(isRetiredModelError(retired())).toBe(true);
+    expect(isRetiredModelError({ message: 'models/x is not found for API version v1beta' })).toBe(true);
+    expect(isRetiredModelError({ name: 'AI_RetryError', lastError: retired() })).toBe(true);
+    expect(isRetiredModelError(highDemand())).toBe(false);
+    expect(isRetiredModelError({ statusCode: 401, message: 'API key not valid' })).toBe(false);
+  });
+
+  it('se salta al siguiente modelo y ya no se vuelve a intentar en las llamadas siguientes', async () => {
+    const call = jest.fn((model: string) => (model === 'retirado' ? Promise.reject(retired()) : Promise.resolve(model)));
+    const chain = ['principal', 'retirado', 'ultimo'];
+    const busyFirst = (model: string) => (model === 'principal' ? Promise.reject(highDemand()) : call(model));
+    await expect(runWithModelFallback(chain, busyFirst, { timeoutMs: 1000, logger: silentLogger })).resolves.toBe('ultimo');
+    expect(call.mock.calls.map(([model]) => model)).toEqual(['retirado', 'ultimo']);
+
+    call.mockClear();
+    await expect(runWithModelFallback(chain, busyFirst, { timeoutMs: 1000, logger: silentLogger })).resolves.toBe('ultimo');
+    expect(call.mock.calls.map(([model]) => model)).toEqual(['ultimo']);
+  });
+
+  it('si todos quedaron retirados, se vuelven a intentar todos (y sin ninguno: AllModelsUnavailableError)', async () => {
+    const call = jest.fn().mockRejectedValue(retired());
+    await expect(runWithModelFallback(['a', 'b'], call, { timeoutMs: 1000, logger: silentLogger })).rejects.toBeInstanceOf(AllModelsUnavailableError);
+    await expect(runWithModelFallback(['a', 'b'], call, { timeoutMs: 1000, logger: silentLogger })).rejects.toBeInstanceOf(AllModelsUnavailableError);
+    expect(call).toHaveBeenCalledTimes(4);
+  });
+});
+
 describe('AiService con modelo de respaldo', () => {
   const env = { ...process.env };
   beforeEach(() => {
@@ -93,14 +133,14 @@ describe('AiService con modelo de respaldo', () => {
   });
   const intent = { intent: 'GREETING', items: [], responseToUser: '¡Hola!' };
 
-  it('"high demand" en gemini-2.5-flash: responde gemini-2.5-flash-lite al primer intento, sin reintentos del SDK', async () => {
+  it('"high demand" en gemini-2.5-flash: responde gemini-3.5-flash al primer intento, sin reintentos del SDK', async () => {
     generateObjectMock.mockRejectedValueOnce(highDemand()).mockResolvedValueOnce({ object: intent });
     const service = new AiService();
 
     await expect(service.parseOrderIntent('quiero un perro', 'menu', [], 'Betania')).resolves.toEqual(intent);
 
     const calls = generateObjectMock.mock.calls.map(([args]) => args);
-    expect(calls.map((args) => args.model.modelId)).toEqual(['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
+    expect(calls.map((args) => args.model.modelId)).toEqual(['gemini-2.5-flash', 'gemini-3.5-flash']);
     // Cada intento: sin reintentos internos sobre el mismo modelo y con su límite de tiempo
     expect(calls.every((args) => args.maxRetries === 0 && args.abortSignal instanceof AbortSignal)).toBe(true);
   });
@@ -131,6 +171,6 @@ describe('AiService con modelo de respaldo', () => {
   it('la transcripción de notas de voz también usa el respaldo', async () => {
     generateTextMock.mockRejectedValueOnce(highDemand()).mockResolvedValueOnce({ text: ' quiero dos perros ' });
     await expect(new AiService().transcribeAudio(Buffer.from('x'), 'audio/ogg; codecs=opus')).resolves.toBe('quiero dos perros');
-    expect(generateTextMock.mock.calls.map(([args]) => args.model.modelId)).toEqual(['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
+    expect(generateTextMock.mock.calls.map(([args]) => args.model.modelId)).toEqual(['gemini-2.5-flash', 'gemini-3.5-flash']);
   });
 });
