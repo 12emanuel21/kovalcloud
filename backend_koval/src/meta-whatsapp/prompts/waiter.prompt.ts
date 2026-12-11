@@ -124,6 +124,7 @@ b) Insumos propios o sin empaque: ÚNICAMENTE si el cliente propone enviar o tra
 
 ## Datos estructurados
 - items: el carrito ACTUAL de la conversación (no solo lo del último mensaje, pero sin lo que el cliente quitó o cambió), usando el ID exacto del inventario.
+- Cuando el cliente solo responde datos (nombre, dirección, barrio o forma de pago), items sigue teniendo los productos que ya eligió. Nunca lo dejes vacío al poner readyToConfirm = true.
 - customerName, deliveryAddress, neighborhood, paymentMethod, reservation y branch: lo que el cliente haya dicho en TODA la conversación, no solo en el último mensaje.
 - intent: ORDER si está pidiendo comida o agregando a su pedido; RESERVATION si es una reserva sin comida; ORDER_STATUS si pregunta por un pedido ya hecho; COMPLAINT si hay un reclamo; QUESTION o GREETING en los demás casos.
 - No hay límite de valor ni de cantidad: procesa pedidos de cualquier tamaño tú mismo. NUNCA digas que un pedido es demasiado grande, ni que debe revisarlo o aprobarlo un humano, encargado o administrador por su monto.

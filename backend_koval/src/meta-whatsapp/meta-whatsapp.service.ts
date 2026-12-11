@@ -87,6 +87,7 @@ import {
   toOrderPaymentMethod,
   withPaymentMethodQuestion,
 } from './order-flow';
+import { CartMemory, lostCartItems, MISSING_ITEMS_REPLY } from './cart-memory';
 
 /**
  * Endpoint de envío de la sesión Baileys de un restaurante (multi-tenant).
@@ -173,6 +174,8 @@ export class MetaWhatsAppService {
   private readonly logger = new Logger(MetaWhatsAppService.name);
   private readonly botpressUrl = process.env.BOTPRESS_URL || 'http://localhost:3000';
   private readonly chatQueue = new ChatQueue();
+  /** Último carrito de cada chat: si la IA lo pierde al dar el pedido por listo, se recupera */
+  readonly cartMemory = new CartMemory();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -1350,6 +1353,19 @@ export class MetaWhatsAppService {
       // Log de la estructura extraída por IA
       console.log('JSON Extraído por IA:', JSON.stringify(aiResult, null, 2));
 
+      // 5.0. Carrito perdido: la IA dio el domicilio/recoger por listo con items vacío (pasa cuando el
+      //      cliente solo responde nombre, dirección o pago). Se recupera el carrito del turno anterior
+      //      para que el resumen salga con los productos. Con items, se guarda como el carrito actual.
+      if (lostCartItems(aiResult)) {
+        const recovered = this.cartMemory.recall(restaurant.id, senderNumber, lastReset?.createdAt);
+        if (recovered) {
+          this.logger.warn(`🛒 La IA devolvió el carrito vacío para [${senderNumber}]: se recupera el anterior (${recovered.length} producto(s))`);
+          aiResult = { ...aiResult, items: recovered };
+        }
+      } else if (!aiResult.addToPreviousOrder && aiResult.items.length > 0) {
+        this.cartMemory.remember(restaurant.id, senderNumber, aiResult.items);
+      }
+
       // 5.05. Protocolo anti-tóxico: insultos, amenazas o insistencia extrema fuera de política. La IA
       //       marca su respuesta con [PAUSE_AND_ALERT]: el cliente solo recibe el cierre institucional
       //       (nunca el marcador), la IA queda pausada en este chat (no gasta más tokens) y la cajera
@@ -1486,6 +1502,10 @@ export class MetaWhatsAppService {
                   },
                   (reservation) => this.ordersGateway.emitReservationUpdated(restaurant.id, reservation),
                 );
+          } else if (lines.length === 0 && needsPaymentMethod(aiResult) && (aiResult.readyToConfirm || aiResult.customerConfirmed)) {
+            // 6.08. Listo para confirmar pero sin productos (ni recuperados): se preguntan, nunca un
+            //       "te dejo el resumen" sin resumen
+            finalResponse = MISSING_ITEMS_REPLY;
           } else if (complete && aiResult.customerConfirmed) {
             // 6.1. El cliente aceptó la confirmación: registrar el pedido (total = productos + domicilio)
             const subtotal = orderTotal(lines);
@@ -1568,6 +1588,8 @@ export class MetaWhatsAppService {
                 : await createOrder(this.prisma, new Set());
 
               this.logger.log(`✅ Orden confirmada y guardada en BD: ${newOrder.id} (${newOrder.orderType}, $${total})`);
+              // Pedido registrado: su carrito ya no se recupera para el siguiente
+              this.cartMemory.forget(restaurant.id, senderNumber);
 
               // Turno del día (#07): la referencia que ven el cliente, el Kanban y el repartidor
               const dailyNumber = await dailyNumberOf(this.prisma, newOrder);
