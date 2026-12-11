@@ -14,6 +14,7 @@ import {
   MISSING_ITEMS_REPLY,
   MISSING_ORDER_TYPE_REPLY,
   missingOrderDataReply,
+  needsMissingDataReply,
   OrderDraftMemory,
 } from './order-draft';
 
@@ -65,6 +66,15 @@ describe('OrderDraftMemory', () => {
     expect(memory.merge('r1', '57300', intent()).customerName).toBeUndefined();
   });
 
+  it('el carrito del pedido ya registrado no revive como borrador; uno distinto sí se guarda', () => {
+    const old = [{ productId: 'a', quantity: 1 }, { productId: 'b', quantity: 1 }];
+    memory.merge('r1', '57300', intent({ items: old, customerName: 'Ana' }));
+    memory.forget('r1', '57300', old);
+    // La IA copia el pedido anterior del historial (en otro orden): no cuenta
+    expect(memory.merge('r1', '57300', intent({ items: [old[1], old[0]] })).items).toEqual([]);
+    expect(memory.merge('r1', '57300', intent({ items: [{ productId: 'a', quantity: 2 }] })).items).toEqual([{ productId: 'a', quantity: 2 }]);
+  });
+
   it('con el tope lleno descarta lo vencido y, si no hay, el de actividad más antigua', () => {
     const small = new OrderDraftMemory(() => clock, 3 * HOUR, 2);
     small.merge('r', '1', intent({ customerName: 'A' }));
@@ -104,6 +114,15 @@ describe('isOrderClosing y fillFromDraft', () => {
     expect(ai.deliveryAddress).toBe('Calle 110');
     expect(ai.paymentMethod).toBe('TRANSFER');
     expect(restored).toEqual(['customerName', 'deliveryAddress']);
+  });
+});
+
+describe('needsMissingDataReply', () => {
+  it('reemplaza un cierre sin pregunta, un "registrado" o una aceptación; respeta una pregunta de la IA', () => {
+    expect(needsMissingDataReply(intent({ readyToConfirm: true, responseToUser: '¡Perfecto! Te dejo el resumen 🙌' }))).toBe(true);
+    expect(needsMissingDataReply(intent({ readyToConfirm: true, responseToUser: 'Pedido registrado, ¿algo más?' }))).toBe(true);
+    expect(needsMissingDataReply(intent({ customerConfirmed: true, responseToUser: '¿A qué dirección?' }))).toBe(true);
+    expect(needsMissingDataReply(intent({ readyToConfirm: true, responseToUser: 'Te recomiendo el Especial Hot Dog Miami 😋 ¿Deseas agregarlo?' }))).toBe(false);
   });
 });
 
@@ -148,6 +167,8 @@ describe('Bebidas: carta sin bebidas', () => {
 
 it('el prompt pide no vaciar items cuando el cliente solo responde datos', () => {
   const prompt = buildWaiterSystemPrompt({ restaurantName: 'Betania', dayPart: 'noche', menu: '-' });
+  expect(prompt).toContain('Una recomendación no es un pedido.');
+  expect(prompt).toContain('items empieza VACÍO: no copies los productos');
   expect(prompt).toContain('Nunca dejes vacíos items, customerName ni deliveryAddress al poner readyToConfirm = true si el cliente ya los dio.');
 });
 
@@ -345,6 +366,28 @@ describe('Bot · la IA olvida productos o datos al dar el pedido por listo', () 
     );
     expect(sent).toBe(MISSING_ORDER_TYPE_REPLY);
     expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('caso real 4: "¿cuál me recomienda?" con la IA marcando listo por error → se envía su recomendación, no "¿me confirmas la dirección?"', async () => {
+    const recommendation = '¡Te recomiendo muchísimo el *Especial Hot Dog Miami*! 😋 ¿Deseas agregarlo a tu pedido?';
+    const sent = await run(
+      delivery([['bandeja', 1]], { deliveryAddress: undefined, paymentMethod: 'CASH', readyToConfirm: true, responseToUser: recommendation }),
+      'cual me recomienda',
+    );
+    expect(sent).toBe(recommendation);
+    expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  it('caso real 5: tras registrar, la IA repite el pedido anterior en un chat nuevo → no se revive al cerrar uno nuevo', async () => {
+    await run(delivery([['bandeja', 1]], { customerName: 'Ana', paymentMethod: 'CASH', readyToConfirm: true }));
+    await run(delivery([], { customerName: 'Ana', paymentMethod: 'CASH', customerConfirmed: true, responseToUser: '¡Listo!' }));
+    expect(prisma.order.create).toHaveBeenCalledTimes(1);
+    // "hola, ¿están funcionando?": la IA devuelve el carrito viejo
+    await run({ intent: 'QUESTION', items: [{ productId: 'bandeja', quantity: 1 }], readyToConfirm: true, responseToUser: '¡Buenas noches! ¿Qué se te antoja?' }, 'hola estan funcionando');
+    // Nuevo cierre con items vacío: no se registra el pedido viejo, se preguntan los productos
+    const sent = await run(delivery([], { customerName: 'Ana', paymentMethod: 'CASH', readyToConfirm: true, responseToUser: 'Te dejo el resumen 🙌' }));
+    expect(sent).toBe(MISSING_ITEMS_REPLY);
+    expect(prisma.order.create).toHaveBeenCalledTimes(1);
   });
 
   it('listo sin productos y sin carrito previo: pregunta los productos en vez de prometer un resumen vacío', async () => {

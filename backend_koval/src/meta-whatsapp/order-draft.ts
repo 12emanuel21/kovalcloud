@@ -23,6 +23,13 @@ interface Snapshot {
 
 const emptyDraft = (): OrderDraft => ({ items: [] });
 
+/** Huella del carrito ("a:1|b:2"), sin importar el orden ni las notas */
+const cartSignature = (items: OrderIntent['items']): string =>
+  items
+    .map((item) => `${item.productId}:${item.quantity}`)
+    .sort()
+    .join('|');
+
 const hasContent = (draft: OrderDraft): boolean =>
   draft.items.length > 0 || Boolean(draft.paymentMethod) || Boolean(draft.orderType) || TEXT_FIELDS.some((field) => draft[field]);
 
@@ -41,6 +48,8 @@ const hasContent = (draft: OrderDraft): boolean =>
  */
 export class OrderDraftMemory {
   private readonly drafts = new Map<string, Snapshot>();
+  /** Carrito del último pedido registrado de cada chat: la IA lo sigue viendo en el historial y lo repite */
+  private readonly registered = new Map<string, { signature: string; at: number }>();
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -63,7 +72,11 @@ export class OrderDraftMemory {
     const stale = !current || this.now() - current.at > this.ttlMs || (notBefore != null && current.at <= notBefore.getTime());
     const draft: OrderDraft = stale ? emptyDraft() : { ...current.draft, items: current.draft.items.map((item) => ({ ...item })) };
 
-    if (!ai.addToPreviousOrder && ai.items.length > 0) draft.items = ai.items.map((item) => ({ ...item }));
+    // El carrito del pedido ya registrado no vale como borrador de uno nuevo (la IA lo copia del historial)
+    const registered = this.registered.get(key);
+    const repeatsRegistered =
+      registered !== undefined && this.now() - registered.at <= this.ttlMs && registered.signature === cartSignature(ai.items);
+    if (!ai.addToPreviousOrder && ai.items.length > 0 && !repeatsRegistered) draft.items = ai.items.map((item) => ({ ...item }));
     for (const field of TEXT_FIELDS) {
       const value = ai[field]?.trim();
       if (value) draft[field] = value;
@@ -81,8 +94,17 @@ export class OrderDraftMemory {
     return { ...draft, items: draft.items.map((item) => ({ ...item })) };
   }
 
-  forget(restaurantId: string, customerPhone: string): void {
-    this.drafts.delete(this.key(restaurantId, customerPhone));
+  /** Pedido registrado: se descarta el borrador y se recuerda su carrito para no revivirlo */
+  forget(restaurantId: string, customerPhone: string, registeredItems: OrderIntent['items'] = []): void {
+    const key = this.key(restaurantId, customerPhone);
+    this.drafts.delete(key);
+    if (registeredItems.length === 0) return;
+    if (!this.registered.has(key) && this.registered.size >= this.maxEntries) {
+      const oldest = this.registered.keys().next().value;
+      if (oldest !== undefined) this.registered.delete(oldest);
+    }
+    this.registered.delete(key);
+    this.registered.set(key, { signature: cartSignature(registeredItems), at: this.now() });
   }
 
   private prune(): void {
@@ -166,6 +188,14 @@ export function isPlainAffirmative(text: string | null | undefined): boolean {
   const words = normalizeQuickText(text).split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > 8) return false;
   return words.every((word) => AFFIRMATIVE_WORDS.has(word)) && words.some((word) => AFFIRMATIVE_REQUIRED.has(word));
+}
+
+/**
+ * La respuesta de la IA no sirve con el pedido incompleto: no pregunta nada ("Te dejo el resumen 🙌")
+ * o dice que ya quedó registrado. Si pregunta algo (p. ej. responde "¿cuál me recomiendas?"), se respeta.
+ */
+export function needsMissingDataReply(ai: OrderIntent): boolean {
+  return ai.customerConfirmed || !/\?/.test(ai.responseToUser ?? '') || claimsRegistered(ai.responseToUser);
 }
 
 /** La IA afirma que el pedido ya quedó registrado o confirmado (solo el sistema puede decirlo) */

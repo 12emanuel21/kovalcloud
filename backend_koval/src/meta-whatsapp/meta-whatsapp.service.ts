@@ -87,7 +87,15 @@ import {
   toOrderPaymentMethod,
   withPaymentMethodQuestion,
 } from './order-flow';
-import { claimsRegistered, fillFromDraft, isOrderClosing, isPlainAffirmative, missingOrderDataReply, OrderDraftMemory } from './order-draft';
+import {
+  claimsRegistered,
+  fillFromDraft,
+  isOrderClosing,
+  isPlainAffirmative,
+  missingOrderDataReply,
+  needsMissingDataReply,
+  OrderDraftMemory,
+} from './order-draft';
 
 /**
  * Endpoint de envío de la sesión Baileys de un restaurante (multi-tenant).
@@ -1516,10 +1524,12 @@ export class MetaWhatsAppService {
             !complete &&
             aiResult.intent === 'ORDER' &&
             aiResult.orderType !== 'DINE_IN' &&
-            (aiResult.readyToConfirm || aiResult.customerConfirmed)
+            (aiResult.readyToConfirm || aiResult.customerConfirmed) &&
+            needsMissingDataReply(aiResult)
           ) {
             // 6.08. Listo o aceptado pero incompleto (ni con el borrador): se pregunta lo que falta,
-            //       nunca un "te dejo el resumen" ni un "pedido registrado" sin pedido
+            //       nunca un "te dejo el resumen" ni un "pedido registrado" sin pedido. Si la IA está
+            //       preguntando algo (una recomendación, el siguiente dato), su respuesta se respeta
             finalResponse = missingOrderDataReply(aiResult, lines);
           } else if (complete && aiResult.customerConfirmed) {
             // 6.1. El cliente aceptó la confirmación: registrar el pedido (total = productos + domicilio)
@@ -1604,7 +1614,7 @@ export class MetaWhatsAppService {
 
               this.logger.log(`✅ Orden confirmada y guardada en BD: ${newOrder.id} (${newOrder.orderType}, $${total})`);
               // Pedido registrado: su borrador no se arrastra al siguiente
-              this.orderDrafts.forget(restaurant.id, senderNumber);
+              this.orderDrafts.forget(restaurant.id, senderNumber, aiResult.items);
 
               // Turno del día (#07): la referencia que ven el cliente, el Kanban y el repartidor
               const dailyNumber = await dailyNumberOf(this.prisma, newOrder);
