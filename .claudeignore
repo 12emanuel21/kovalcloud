@@ -1,0 +1,28 @@
+# Artefactos de build y dependencias
+node_modules/
+.next/
+dist/
+dist-test/
+build/
+coverage/
+
+# Multimedia (no aporta al código)
+promo_video/
+**/*.mp4
+**/*.mov
+**/*.mp3
+**/*.png
+**/*.jpg
+**/*.jpeg
+**/*.webp
+
+# Sesiones de WhatsApp, logs y notas locales
+**/auth_info*/
+**/sessions*/
+**/*.log
+radiografia-codigo.md
+
+# Lockfiles
+**/package-lock.json
+**/yarn.lock
+**/pnpm-lock.yaml
