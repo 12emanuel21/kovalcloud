@@ -36,3 +36,7 @@ backup_db.sh
 
 # Videos de la landing: pesados, se copian al servidor fuera de git
 frontend_koval/public/videos/*.mp4
+
+# Notas locales de contexto (no versionar)
+CONTEXTO-KOBEPOS.md
+radiografia-codigo.md

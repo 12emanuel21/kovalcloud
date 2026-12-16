@@ -45,6 +45,7 @@ Volúmenes con datos reales: `postgres_data`, `redis_data`, `backend_uploads`, `
 - Cambios en `backend_koval/` o `whatsapp_service/` -> subagente **`backend`**.
 - Auditoría de seguridad, revisión de diff, contratos entre servicios o chequeo pre-despliegue
   -> subagente **`supervisor`** (solo lectura; veredicto APROBADO / BLOQUEADO).
+- Correr suites (tests, tsc, builds) o escribir tests de borde/regresión -> subagente **`qa`** (devuelve solo total, fallos y causa raíz).
 - Un cambio que cruza servicios: `backend` primero (define el contrato), luego `frontend`, luego `supervisor`.
 - Cada subagente devuelve **solo** un resumen corto: archivos tocados, pruebas ejecutadas,
   riesgos y servicio a redesplegar. Nada de volcar archivos completos al hilo principal.
