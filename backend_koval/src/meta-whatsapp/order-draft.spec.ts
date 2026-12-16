@@ -159,7 +159,7 @@ describe('Bebidas: carta sin bebidas', () => {
   });
 
   it('sin bebidas, el prompt prohíbe preguntarlas e inventar marcas; con bebidas, queda como siempre', () => {
-    const rule = 'ESTE LOCAL NO TIENE BEBIDAS EN EL INVENTARIO';
+    const rule = 'ESTE LOCAL NO TIENE BEBIDAS DISPONIBLES EN EL INVENTARIO';
     expect(buildWaiterSystemPrompt({ restaurantName: 'TE AMO MIAMI', dayPart: 'noche', menu: noDrinks })).toContain(rule);
     expect(buildWaiterSystemPrompt({ restaurantName: 'TE AMO MIAMI', dayPart: 'noche', menu: withDrinks })).not.toContain(rule);
   });

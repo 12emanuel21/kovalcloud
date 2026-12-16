@@ -87,7 +87,7 @@ const OrderIntentSchema = z.object({
     .boolean()
     .default(false)
     .describe(
-      'True cuando ya se hizo la pregunta de la bebida (si aplicaba) y están todos los datos del tipo de pedido, el método de pago y la sede (si el local tiene varias)',
+      'True cuando ya se hicieron las preguntas previas que indiquen las reglas (si aplicaban) y están todos los datos del tipo de pedido, el método de pago y la sede (si el local tiene varias)',
     ),
   customerConfirmed: z
     .boolean()
