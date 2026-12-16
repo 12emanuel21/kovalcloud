@@ -7,6 +7,9 @@ import { useAuth } from '@/context/AuthContext';
 import { getNavItems, isNavItemActive } from './navigation';
 import { usePlanFeatures } from '@/lib/plan-features';
 import { homePathForRole } from '@/lib/roles';
+import { totalUnread, useChatNotifications } from '@/lib/chat-notifications';
+
+const CHATS_HREF = '/dashboard/chats';
 
 interface SidebarProps {
   /** Solo móvil: el sidebar se muestra como panel deslizante */
@@ -22,6 +25,9 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps) {
   // En Modo Dios el logo lleva al dashboard del local operado, no al panel /admin
   const homeHref = isImpersonating ? '/dashboard' : homePathForRole(user?.role);
   const restaurantSlug = restaurant?.slug;
+  // Mensajes de WhatsApp sin leer (los lleva el notificador del panel; la cocina no ve Chats)
+  const { unread } = useChatNotifications();
+  const unreadChats = totalUnread(unread);
 
   return (
     <>
@@ -81,6 +87,14 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps) {
               >
                 <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={2} />
                 <span className="flex-1">{label}</span>
+                {href === CHATS_HREF && unreadChats > 0 && (
+                  <span
+                    className="min-w-5 rounded-full bg-emerald-500 px-1.5 py-0.5 text-center text-[11px] font-bold leading-none text-slate-950"
+                    aria-label={`${unreadChats} ${unreadChats === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}`}
+                  >
+                    {unreadChats > 99 ? '99+' : unreadChats}
+                  </span>
+                )}
                 {external && (
                   <ExternalLink className="h-3.5 w-3.5 text-gray-400 group-hover:text-gray-600 dark:text-slate-600 dark:group-hover:text-slate-400" />
                 )}

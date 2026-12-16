@@ -7,6 +7,13 @@ import { RESTAURANT_TIMEZONE } from '@/lib/business-hours';
 import { ChatMediaAttachment, stripMediaLabel, type ChatMediaType } from '@/components/chats/ChatMedia';
 import { formatCustomerPhone } from '@/lib/customer-phone';
 import { ATTENTION_BADGE, ATTENTION_MARKER, CHAT_ATTENTION_EVENT, OPEN_CHAT_EVENT } from '@/lib/chat-attention';
+import {
+  CHAT_INCOMING_EVENT,
+  markConversationRead,
+  setActiveConversation,
+  useChatNotifications,
+  type IncomingMessageAlert,
+} from '@/lib/chat-notifications';
 
 const API_URL = typeof window !== 'undefined' ? '/api' : 'http://koval_backend:4000';
 
@@ -122,6 +129,8 @@ export default function ChatsPage() {
   // Chat que pidió abrir el aviso de "Atención requerida" (?chat=<teléfono>): se abre al cargar la bandeja
   const pendingChatRef = useRef<string | null>(null);
   const openConversationRef = useRef<((phone: string) => void) | null>(null);
+  // Mensajes sin leer por conversación (los suma el notificador del panel al llegar por WebSocket)
+  const { unread } = useChatNotifications();
 
   const fetchJson = useCallback(
     async <T,>(url: string, fallback: string): Promise<T> => {
@@ -167,15 +176,43 @@ export default function ChatsPage() {
         load();
       }
     };
+    // Mensaje nuevo de un cliente: la bandeja y, si es el chat abierto, sus mensajes, sin esperar
+    const onIncoming = (e: Event) => {
+      load();
+      const phone = (e as CustomEvent<IncomingMessageAlert>).detail?.phone;
+      if (phone && phone === selectedRef.current) {
+        fetchJson<ChatMessage[]>(`${chatsUrl}/${phone}`, 'No se pudo actualizar el chat')
+          .then((data) => {
+            if (!cancelled && selectedRef.current === phone) setMessages(data);
+          })
+          .catch(() => {
+            // El refresco periódico lo reintenta
+          });
+      }
+    };
     window.addEventListener(CHAT_ATTENTION_EVENT, onAttention);
     window.addEventListener(OPEN_CHAT_EVENT, onOpen);
+    window.addEventListener(CHAT_INCOMING_EVENT, onIncoming);
     return () => {
       cancelled = true;
       clearInterval(interval);
       window.removeEventListener(CHAT_ATTENTION_EVENT, onAttention);
       window.removeEventListener(OPEN_CHAT_EVENT, onOpen);
+      window.removeEventListener(CHAT_INCOMING_EVENT, onIncoming);
     };
   }, [chatsUrl, token, fetchJson]);
+
+  // Chat abierto = leído: sus mensajes nuevos no suman al badge (mientras la pestaña esté a la vista)
+  useEffect(() => {
+    setActiveConversation(selectedPhone);
+    if (!selectedPhone) return;
+    const onVisible = () => {
+      if (!document.hidden) markConversationRead(selectedPhone);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [selectedPhone]);
+  useEffect(() => () => setActiveConversation(null), []);
 
   // Chat abierto: refresco periódico de sus mensajes
   useEffect(() => {
@@ -364,6 +401,7 @@ export default function ChatsPage() {
               conversations.map((conversation) => {
                 const active = conversation.customerPhone === selectedPhone;
                 const attention = Boolean(conversation.needsHumanAttention);
+                const unreadCount = active ? 0 : (unread[conversation.customerPhone] ?? 0);
                 return (
                   <button
                     key={conversation.customerPhone}
@@ -393,7 +431,19 @@ export default function ChatsPage() {
                           </span>
                         )}
                       </span>
-                      <span className="shrink-0 text-[10px] text-slate-500">{formatListDate(conversation.lastMessageAt)}</span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        <span className={`text-[10px] ${unreadCount > 0 ? 'font-bold text-emerald-400' : 'text-slate-500'}`}>
+                          {formatListDate(conversation.lastMessageAt)}
+                        </span>
+                        {unreadCount > 0 && (
+                          <span
+                            className="min-w-5 rounded-full bg-emerald-500 px-1.5 py-0.5 text-center text-[10px] font-bold leading-none text-slate-950"
+                            aria-label={`${unreadCount} ${unreadCount === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}`}
+                          >
+                            {unreadCount > 99 ? '99+' : unreadCount}
+                          </span>
+                        )}
+                      </span>
                     </div>
                     <p className="mt-0.5 line-clamp-2 text-xs text-slate-400">
                       {conversation.lastRole === 'model' && <span className="text-emerald-400/80">🤖 </span>}

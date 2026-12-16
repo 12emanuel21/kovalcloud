@@ -20,6 +20,7 @@ import {
   RESET_CONTEXT_MARKER,
 } from '../chats/chat-history';
 import { BOT_PAUSED_MARKER, attentionMarker, getHandoverState } from '../chats/handover';
+import { buildIncomingMessageAlert } from '../chats/incoming-message-alert';
 import {
   COMPLAINT_ESCALATION_REASON,
   TOXIC_CLOSE_REPLY,
@@ -265,6 +266,28 @@ export class MetaWhatsAppService {
       this.ordersGateway.emitChatAttention(restaurantId, { customerPhone, reason });
     } catch (error: any) {
       this.logger.error(`No se pudo emitir la alerta del chat ${customerPhone}: ${error?.message || error}`);
+    }
+  }
+
+  /**
+   * Emite "whatsapp:incoming_message" a la sala del restaurante (nunca a la cocina ni a otro local),
+   * con el nombre guardado del cliente si lo hay. Nunca lanza: el aviso no debe frenar la respuesta.
+   */
+  private async notifyIncomingMessage(
+    restaurantId: string,
+    customerPhone: string,
+    text: string,
+    extra: { profileName?: string | null; rawTimestamp?: unknown; requiresHumanAttention: boolean },
+  ): Promise<void> {
+    try {
+      const customer = await this.prisma.customer
+        .findUnique({ where: { restaurantId_phone: { restaurantId, phone: customerPhone } }, select: { name: true } })
+        .catch(() => null);
+      this.ordersGateway.emitIncomingMessage(
+        buildIncomingMessageAlert({ restaurantId, phone: customerPhone, text, savedName: customer?.name, ...extra }),
+      );
+    } catch (error: any) {
+      this.logger.debug(`No se pudo avisar al panel del mensaje de ${customerPhone}: ${error?.message || error}`);
     }
   }
 
@@ -1026,6 +1049,17 @@ export class MetaWhatsAppService {
       //      Excepción: el acuse del comprobante y el del pedido web son textos fijos (sin IA) y el
       //      cliente no debe quedarse sin saber que su pedido o su pago llegaron.
       const botPaused = (await getHandoverState(this.prisma, restaurant.id, senderNumber)).botPaused;
+
+      // 2.41. Aviso en vivo a la caja (badge, toast y sonido del panel), también con el bot pausado o el
+      //       local cerrado. Solo mensajes de clientes: los del propio bot (fromMe) no llegan aquí y las
+      //       respuestas de domiciliarios a la encuesta ya salieron en el paso 2.2.
+      if (incomingLabel) {
+        await this.notifyIncomingMessage(restaurant.id, senderNumber, incomingLabel, {
+          profileName: value?.contacts?.[0]?.profile?.name,
+          rawTimestamp: incomingMsg?.timestamp,
+          requiresHumanAttention: botPaused,
+        });
+      }
       if (botPaused && !proofOrder && !textWebOrder) {
         this.logger.log(`👤 [${restaurant.name}] Bot pausado para [${senderNumber}]: lo atiende un humano`);
         if (incomingLabel) await this.recordChat(restaurant.id, senderNumber, [userEntry(incomingLabel)]);

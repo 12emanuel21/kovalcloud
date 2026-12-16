@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { getPageTitle } from './navigation';
 import { ROLE_LABELS } from '@/lib/roles';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
+import { ChatAlertControls } from '@/components/chats/ChatAlertControls';
 
 interface TopBarProps {
   /** Solo móvil: abre el sidebar */
@@ -74,6 +75,8 @@ export default function TopBar({ onMenuClick }: TopBarProps) {
 
         {/* Derecha: tema, usuario y cerrar sesión */}
         <div className="flex shrink-0 items-center gap-3">
+          {/* Avisos de chats de WhatsApp (sonido y notificación del navegador); la cocina no los recibe */}
+          {user?.role && user.role !== 'KITCHEN' && <ChatAlertControls />}
           <ThemeToggle />
           <div className="hidden text-right sm:block">
             <p className="max-w-[220px] truncate text-sm font-medium text-gray-800 dark:text-slate-200" title={email}>

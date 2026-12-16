@@ -17,6 +17,7 @@ import type { TenantUser } from '../auth/tenant-access';
 import { redactOrderFinancials } from './order-visibility';
 import { isTokenRevoked } from '../auth/token-revocation';
 import { corsOrigin } from '../common/cors-origins';
+import { INCOMING_MESSAGE_EVENT, type IncomingMessageAlert } from '../chats/incoming-message-alert';
 
 type SocketUser = TenantUser & { id: string };
 
@@ -216,6 +217,15 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server
       .to(`restaurant_${restaurantId}`)
       .emit('chat_attention_required', { restaurantId, ...alert, at: new Date().toISOString() });
+  }
+
+  /**
+   * Un cliente escribió por WhatsApp: aviso para la caja / Inbox (badge, toast y sonido del panel).
+   * Va solo a la sala del restaurante; la cocina (sala propia) no lo recibe.
+   */
+  emitIncomingMessage(alert: IncomingMessageAlert) {
+    if (!this.server) return;
+    this.server.to(`restaurant_${alert.restaurantId}`).emit(INCOMING_MESSAGE_EVENT, alert);
   }
 
   /**
