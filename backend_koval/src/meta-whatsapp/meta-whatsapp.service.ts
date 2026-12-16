@@ -104,6 +104,12 @@ import {
  * Endpoint de envío de la sesión Baileys de un restaurante (multi-tenant).
  * WHATSAPP_SERVICE_URL apunta a ".../send"; la sesión se elige por restaurantId.
  */
+/** Enmascara un teléfono para logs: solo los últimos 4 dígitos */
+function maskPhone(value: unknown): string {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  return digits.length > 4 ? `***${digits.slice(-4)}` : '***';
+}
+
 function baileysSendUrl(restaurantId: string): string {
   const base = (process.env.WHATSAPP_SERVICE_URL || 'http://whatsapp_baileys:5000/send').replace(/\/send\/?$/, '');
   return `${base}/sessions/${encodeURIComponent(restaurantId)}/send`;
@@ -240,7 +246,7 @@ export class MetaWhatsAppService {
         },
       );
     } catch (error: any) {
-      this.logger.debug(`Encuesta: no se pudo procesar la respuesta de ${senderNumber}: ${error?.message || error}`);
+      this.logger.debug(`Encuesta: no se pudo procesar la respuesta de ${maskPhone(senderNumber)}: ${error?.message || error}`);
       return false;
     }
   }
@@ -265,7 +271,7 @@ export class MetaWhatsAppService {
     try {
       this.ordersGateway.emitChatAttention(restaurantId, { customerPhone, reason });
     } catch (error: any) {
-      this.logger.error(`No se pudo emitir la alerta del chat ${customerPhone}: ${error?.message || error}`);
+      this.logger.error(`No se pudo emitir la alerta del chat ${maskPhone(customerPhone)}: ${error?.message || error}`);
     }
   }
 
@@ -287,7 +293,7 @@ export class MetaWhatsAppService {
         buildIncomingMessageAlert({ restaurantId, phone: customerPhone, text, savedName: customer?.name, ...extra }),
       );
     } catch (error: any) {
-      this.logger.debug(`No se pudo avisar al panel del mensaje de ${customerPhone}: ${error?.message || error}`);
+      this.logger.debug(`No se pudo avisar al panel del mensaje de ${maskPhone(customerPhone)}: ${error?.message || error}`);
     }
   }
 
@@ -302,7 +308,7 @@ export class MetaWhatsAppService {
         await this.prisma.chatHistory.create({ data: { restaurantId, customerPhone, ...entry } });
       }
     } catch (error: any) {
-      this.logger.error(`❌ No se pudo registrar el chat de ${customerPhone} en ChatHistory: ${error?.message || error}`);
+      this.logger.error(`❌ No se pudo registrar el chat de ${maskPhone(customerPhone)} en ChatHistory: ${error?.message || error}`);
     }
   }
 
@@ -374,7 +380,7 @@ export class MetaWhatsAppService {
     // --- Baileys: se envía el PDF en Base64 ---
     if (isBaileys) {
       const whatsappServiceUrl = baileysSendUrl(phoneNumberId);
-      this.logger.log(`📤 [Baileys] Enviando texto a [${cleanTo}]...`);
+      this.logger.log(`📤 [Baileys] Enviando texto a [${maskPhone(cleanTo)}]...`);
       try {
         const response = await fetch(whatsappServiceUrl, {
           method: 'POST',
@@ -385,7 +391,7 @@ export class MetaWhatsAppService {
           }),
         });
         const result = await response.json();
-        this.logger.log(`✅ [Baileys] Respuesta del envío de texto: ${JSON.stringify(result)}`);
+        this.logger.log(`✅ [Baileys] Respuesta del envío de texto recibida`);
         return result;
       } catch (e: any) {
         this.logger.error(`❌ [Baileys] Fallo envio de texto: ${e.message}`);
@@ -394,7 +400,7 @@ export class MetaWhatsAppService {
     }
 
     const url = `https://graph.facebook.com/v22.0/${phoneNumberId}/messages`;
-    this.logger.log(`📤 [Meta v22.0] Enviando mensaje a [${cleanTo}]: "${body.replace(/\n/g, ' ')}"`);
+    this.logger.log(`📤 [Meta v22.0] Enviando mensaje a [${maskPhone(cleanTo)}] (${body.length} caracteres)`);
 
     try {
       const response = await fetch(url, {
@@ -422,7 +428,7 @@ export class MetaWhatsAppService {
       }
       this.reportMeta(phoneNumberId, null);
 
-      this.logger.log(`✅ [Meta v22.0] Mensaje entregado exitosamente a Meta: ${JSON.stringify(data)}`);
+      this.logger.log(`✅ [Meta v22.0] Mensaje entregado exitosamente a Meta`);
       return data;
     } catch (error: any) {
       this.logger.error(`❌ [Meta v22.0] Excepción al conectar con Graph API: ${error?.message || error}`);
@@ -465,7 +471,7 @@ export class MetaWhatsAppService {
         if (fs.existsSync(filePathOrUrl)) {
           const documentBase64 = fs.readFileSync(filePathOrUrl).toString('base64');
           const whatsappServiceUrl = baileysSendUrl(phoneId);
-          this.logger.log(`📤 [Baileys] Enviando PDF a [${cleanTo}]...`);
+          this.logger.log(`📤 [Baileys] Enviando PDF a [${maskPhone(cleanTo)}]...`);
           try {
               const response = await fetch(whatsappServiceUrl, {
                 method: 'POST',
@@ -479,7 +485,7 @@ export class MetaWhatsAppService {
                 }),
               });
               const result = await response.json();
-              this.logger.log(`✅ [Baileys] Respuesta del envío de PDF: ${JSON.stringify(result)}`);
+              this.logger.log(`✅ [Baileys] Respuesta del envío de PDF recibida`);
               return result;
           } catch(e: any) {
               this.logger.error(`❌ [Baileys] Fallo envio de PDF: ${e.message}`);
@@ -530,13 +536,13 @@ export class MetaWhatsAppService {
       });
       const data = await response.json();
       if (!response.ok) {
-        this.logger.error(`❌ Error enviando documento a ${cleanTo}: ${JSON.stringify(data)}`);
+        this.logger.error(`❌ Error enviando documento a ${maskPhone(cleanTo)}: ${JSON.stringify(data)}`);
       } else {
-        this.logger.log(`✅ Documento PDF enviado exitosamente a ${cleanTo}`);
+        this.logger.log(`✅ Documento PDF enviado exitosamente a ${maskPhone(cleanTo)}`);
       }
       return data;
     } catch (error: any) {
-      this.logger.error(`❌ Excepción enviando documento a ${cleanTo}: ${error?.message || error}`);
+      this.logger.error(`❌ Excepción enviando documento a ${maskPhone(cleanTo)}: ${error?.message || error}`);
       throw error;
     }
   }
@@ -553,7 +559,7 @@ export class MetaWhatsAppService {
     const cleanSender = waId.replace(/\D/g, '') || 'whatsapp_user';
     const endpoint = `${this.botpressUrl}/api/v1/bots/${activeBotId}/converse/${cleanSender}`;
 
-    this.logger.log(`🤖 Reenviando a Botpress [bot: ${activeBotId}, user: ${cleanSender}]: "${text}"`);
+    this.logger.log(`🤖 Reenviando a Botpress [bot: ${activeBotId}, user: ${maskPhone(cleanSender)}] (${text.length} caracteres)`);
 
     try {
       const response = await fetch(endpoint, {
@@ -646,10 +652,10 @@ export class MetaWhatsAppService {
         select: { id: true },
       });
       await this.customers.safeTouch(restaurantId, phone, { acceptTerms: Boolean(noticeSent) });
-      if (noticeSent) this.logger.log(`📋 Autorización de datos (Ley 1581) registrada para [${phone}]`);
+      if (noticeSent) this.logger.log(`📋 Autorización de datos (Ley 1581) registrada para [${maskPhone(phone)}]`);
       return { needsNotice: !noticeSent };
     } catch (error: any) {
-      this.logger.error(`❌ No se pudo verificar la autorización de datos de ${phone}: ${error?.message || error}`);
+      this.logger.error(`❌ No se pudo verificar la autorización de datos de ${maskPhone(phone)}: ${error?.message || error}`);
       return { needsNotice: true };
     }
   }
@@ -1002,7 +1008,7 @@ export class MetaWhatsAppService {
 
       if (!restaurant) {
         this.logger.warn(
-          `⚠️ [Multi-Tenant] No se encontró ningún restaurante registrado en BD para verifyToken="${verifyToken}" / phoneNumberId="${phoneNumberId}"`,
+          `⚠️ [Multi-Tenant] No se encontró ningún restaurante registrado en BD para phoneNumberId="${phoneNumberId}"`,
         );
         return;
       }
@@ -1061,12 +1067,12 @@ export class MetaWhatsAppService {
         });
       }
       if (botPaused && !proofOrder && !textWebOrder) {
-        this.logger.log(`👤 [${restaurant.name}] Bot pausado para [${senderNumber}]: lo atiende un humano`);
+        this.logger.log(`👤 [${restaurant.name}] Bot pausado para [${maskPhone(senderNumber)}]: lo atiende un humano`);
         if (incomingLabel) await this.recordChat(restaurant.id, senderNumber, [userEntry(incomingLabel)]);
         return;
       }
       if (botPaused) {
-        this.logger.log(`👤 [${restaurant.name}] Bot pausado para [${senderNumber}]: solo el acuse automático (sin IA)`);
+        this.logger.log(`👤 [${restaurant.name}] Bot pausado para [${maskPhone(senderNumber)}]: solo el acuse automático (sin IA)`);
       }
 
       // 2.42. Habeas Data (Ley 1581): la primera respuesta del bot lleva el aviso de tratamiento de
@@ -1089,7 +1095,7 @@ export class MetaWhatsAppService {
       // 2.5. Escudo de horario: con el local cerrado (botón de emergencia o fuera de horario)
       //      no se transcribe audio ni se llama a la IA; se responde con el mensaje de cierre.
       if (isRestaurantClosed(restaurant)) {
-        this.logger.log(`🌙 [${restaurant.name}] Local cerrado: respuesta estática a [${senderNumber}] sin IA`);
+        this.logger.log(`🌙 [${restaurant.name}] Local cerrado: respuesta estática a [${maskPhone(senderNumber)}] sin IA`);
         const closedMessage = withNotice(buildClosedMessage(restaurant));
         await this.sendTextMessage(targetPhoneId, targetToken, senderNumber, closedMessage, isBaileys);
         // Auditoría del Inbox: el audio no se transcribe con el local cerrado
@@ -1111,7 +1117,7 @@ export class MetaWhatsAppService {
             messageText = await withAiUsageContext({ restaurantId: restaurant.id }, () =>
               this.aiService.transcribeAudio(audioBuffer, audioMime),
             );
-            this.logger.log(`🎙️ Audio transcrito con éxito: "${messageText}"`);
+            this.logger.log(`🎙️ Audio transcrito con éxito (${messageText.length} caracteres)`);
           }
         } catch (audioErr: any) {
           this.logger.error(`❌ Error al procesar audio: ${audioErr?.message || audioErr}`);
@@ -1129,12 +1135,12 @@ export class MetaWhatsAppService {
       if (!messageText || !messageText.trim()) {
         // Nota de voz que no se pudo transcribir: al menos queda en el Inbox
         if (media) await this.recordChat(restaurant.id, senderNumber, [userEntry(incomingLabel)]);
-        this.logger.debug(`Mensaje recibido de ${senderNumber} sin contenido de texto o caption soportado`);
+        this.logger.debug(`Mensaje recibido de ${maskPhone(senderNumber)} sin contenido de texto o caption soportado`);
         return;
       }
 
       this.logger.log(
-        `📩 [${restaurant.name}] Mensaje entrante de [${senderNumber}] (PhoneID: ${targetPhoneId}): "${messageText}"`,
+        `📩 [${restaurant.name}] Mensaje entrante de [${maskPhone(senderNumber)}] (PhoneID: ${targetPhoneId}) [${messageText.length} caracteres]`,
       );
 
       // 3.9. "Acabo de hacer el pedido #07" (mensaje que arma la carta web): acuse fijo de recibido y
@@ -1175,7 +1181,7 @@ export class MetaWhatsAppService {
             ? buildOrderStatusMessage(order, dailyNumber)
             : buildWebOrderReceivedMessage(order, dailyNumber, name, restaurant.paymentDetails),
         );
-        this.logger.log(`🧾 [${restaurant.name}] Acuse del pedido web ${order.id} (turno ${formatDailyNumber(dailyNumber)}) a [${senderNumber}]`);
+        this.logger.log(`🧾 [${restaurant.name}] Acuse del pedido web ${order.id} (turno ${formatDailyNumber(dailyNumber)}) a [${maskPhone(senderNumber)}]`);
         await this.sendTextMessage(targetPhoneId, targetToken, senderNumber, reply, isBaileys);
         await this.recordChat(restaurant.id, senderNumber, [userEntry(messageText.trim()), { role: CHAT_ROLE_MODEL, message: reply }]);
         return;
@@ -1283,7 +1289,7 @@ export class MetaWhatsAppService {
       // Solo la sesión activa: tras 3 h sin mensajes no se arrastra el carrito ni un pedido viejo
       const chatHistory = activeSessionHistory(rawHistory.reverse());
       if (rawHistory.length > 0 && chatHistory.length === 0) {
-        this.logger.log(`🕒 Sesión nueva para [${senderNumber}]: más de 3 h sin mensajes, contexto anterior descartado`);
+        this.logger.log(`🕒 Sesión nueva para [${maskPhone(senderNumber)}]: más de 3 h sin mensajes, contexto anterior descartado`);
       }
 
       // Módulos del plan del local (PRO / sin dato = todos): reservas, promociones y multisede
@@ -1313,7 +1319,7 @@ export class MetaWhatsAppService {
             .filter(Boolean)
             .join('\n\n'),
         );
-        this.logger.log(`⚡ [${restaurant.name}] Atajo de ${quickIntent === 'menu' ? 'carta' : 'saludo'} para [${senderNumber}] sin IA`);
+        this.logger.log(`⚡ [${restaurant.name}] Atajo de ${quickIntent === 'menu' ? 'carta' : 'saludo'} para [${maskPhone(senderNumber)}] sin IA`);
         await this.sendTextMessage(targetPhoneId, targetToken, senderNumber, quickReply, isBaileys);
         await this.recordChat(restaurant.id, senderNumber, [userEntry(messageText.trim()), { role: CHAT_ROLE_MODEL, message: quickReply }]);
         return;
@@ -1387,15 +1393,12 @@ export class MetaWhatsAppService {
           this.aiService.parseOrderIntent(messageText.trim(), menuString, chatHistory, restaurant.name, ...aiOptions),
         );
       } catch (error: any) {
-        this.logger.error(`❌ La IA no pudo procesar el mensaje de ${senderNumber}: ${error?.message || error}`);
+        this.logger.error(`❌ La IA no pudo procesar el mensaje de ${maskPhone(senderNumber)}: ${error?.message || error}`);
         const fallbackReply = withNotice(AI_FALLBACK_REPLY);
         await this.sendTextMessage(targetPhoneId, targetToken, senderNumber, fallbackReply, isBaileys);
         await this.recordChat(restaurant.id, senderNumber, [{ role: CHAT_ROLE_MODEL, message: fallbackReply }]);
         return;
       }
-
-      // Log de la estructura extraída por IA
-      console.log('JSON Extraído por IA:', JSON.stringify(aiResult, null, 2));
 
       // 5.0. Borrador del pedido: la IA a veces olvida al dar el pedido por listo algo que el cliente ya
       //      dijo (el carrito, el nombre, la dirección) y promete un resumen que el sistema no puede armar.
@@ -1411,11 +1414,11 @@ export class MetaWhatsAppService {
       if ((aiResult.intent === 'ORDER' || aiResult.intent === 'RESERVATION') && asksConfirmation && (aiResult.customerConfirmed || plainYes)) {
         const summary = aiResult.intent === 'ORDER' ? this.orderDrafts.pendingSummary(restaurant.id, senderNumber, lastBot) : null;
         if (summary && (aiResult.items.length === 0 || plainYes)) {
-          this.logger.warn(`✅ [${senderNumber}] aceptó el resumen ("${messageText.trim()}"): se registra lo que mostró el resumen`);
+          this.logger.warn(`✅ [${maskPhone(senderNumber)}] aceptó el resumen: se registra lo que mostró el resumen`);
           aiResult = applyConfirmedSummary(aiResult, summary);
         } else if (!aiResult.customerConfirmed) {
           // "Sí, perfecto" a secas al resumen es la confirmación, aunque la IA no la marque
-          this.logger.warn(`✅ [${senderNumber}] aceptó el resumen ("${messageText.trim()}") y la IA no lo marcó: se toma como confirmación`);
+          this.logger.warn(`✅ [${maskPhone(senderNumber)}] aceptó el resumen y la IA no lo marcó: se toma como confirmación`);
           aiResult = { ...aiResult, customerConfirmed: true, readyToConfirm: true };
         }
       } else if (aiResult.intent === 'ORDER' && aiResult.customerConfirmed && lastBot !== null && !asksConfirmation) {
@@ -1423,13 +1426,13 @@ export class MetaWhatsAppService {
         const claims = claimsRegistered(aiResult.responseToUser);
         const lastOrderAt = claims ? await this.lastOrderCreatedAt(restaurant.id, senderNumber) : null;
         const claimIsTrue = lastOrderAt !== null && Date.now() - lastOrderAt.getTime() < DUPLICATE_ORDER_WINDOW_MS;
-        this.logger.warn(`🚫 [${senderNumber}] la IA marcó una confirmación sin resumen pendiente: no se registra nada`);
+        this.logger.warn(`🚫 [${maskPhone(senderNumber)}] la IA marcó una confirmación sin resumen pendiente: no se registra nada`);
         aiResult = { ...aiResult, customerConfirmed: false, readyToConfirm: claims && !claimIsTrue };
       }
       if (isOrderClosing(aiResult, draft)) {
         const { ai: completed, restored } = fillFromDraft(aiResult, draft);
         if (restored.length > 0) {
-          this.logger.warn(`🛒 La IA olvidó datos del pedido de [${senderNumber}]: se recuperan del borrador (${restored.join(', ')})`);
+          this.logger.warn(`🛒 La IA olvidó datos del pedido de [${maskPhone(senderNumber)}]: se recuperan del borrador (${restored.join(', ')})`);
           aiResult = completed;
         }
       }
@@ -1439,7 +1442,7 @@ export class MetaWhatsAppService {
       //       (nunca el marcador), la IA queda pausada en este chat (no gasta más tokens) y la cajera
       //       recibe la alerta en el Inbox. No se registra ningún pedido de este mensaje.
       if (extractPauseAndAlert(aiResult.responseToUser).triggered) {
-        this.logger.warn(`🛑 [${restaurant.name}] Conflicto con [${senderNumber}]: IA pausada y alerta al Inbox`);
+        this.logger.warn(`🛑 [${restaurant.name}] Conflicto con [${maskPhone(senderNumber)}]: IA pausada y alerta al Inbox`);
         await this.escalateToHuman(restaurant.id, senderNumber, withNotice(TOXIC_CLOSE_REPLY), TOXIC_ESCALATION_REASON, {
           targetPhoneId,
           targetToken,
@@ -1451,7 +1454,7 @@ export class MetaWhatsAppService {
       // 5.1. Queja o reclamo ("llegó frío", "falta un producto"): el bot se pausa y lo atiende una
       //      persona desde el Inbox (con la alerta de atención); no se intenta vender ni responder con la IA
       if (aiResult.intent === 'COMPLAINT') {
-        this.logger.warn(`🚨 [${restaurant.name}] Reclamo de [${senderNumber}]: bot pausado, pasa a un humano`);
+        this.logger.warn(`🚨 [${restaurant.name}] Reclamo de [${maskPhone(senderNumber)}]: bot pausado, pasa a un humano`);
         await this.escalateToHuman(restaurant.id, senderNumber, withNotice(COMPLAINT_HANDOVER_REPLY), COMPLAINT_ESCALATION_REASON, {
           targetPhoneId,
           targetToken,
@@ -1607,7 +1610,7 @@ export class MetaWhatsAppService {
             });
 
             if (duplicate) {
-              this.logger.warn(`⚠️ Confirmación duplicada de ${incomingMsg.from}: pedido ${duplicate.id} ya existe`);
+              this.logger.warn(`⚠️ Confirmación duplicada de ${maskPhone(incomingMsg.from)}: pedido ${duplicate.id} ya existe`);
               const duplicateNumber = await dailyNumberOf(this.prisma, duplicate);
               finalResponse = `✅ Tu pedido ${formatDailyNumber(duplicateNumber)} ya está registrado. ¡No te preocupes, no lo duplicamos!`;
             } else {
@@ -1714,10 +1717,10 @@ export class MetaWhatsAppService {
         // Las últimas unidades se las llevó otro pedido justo ahora: se ofrece una alternativa
         const soldOut = outOfStockItemsOf(error);
         if (soldOut) {
-          this.logger.warn(`📦 Pedido de ${senderNumber} sin stock suficiente: ${soldOut.map((s) => s.name).join(', ')}`);
+          this.logger.warn(`📦 Pedido de ${maskPhone(senderNumber)} sin stock suficiente: ${soldOut.map((s) => s.name).join(', ')}`);
           finalResponse = buildOutOfStockReply(soldOut, menuItems);
         } else {
-          this.logger.error(`❌ Error armando el pedido de ${senderNumber}: ${error?.message || error}`, error?.stack);
+          this.logger.error(`❌ Error armando el pedido de ${maskPhone(senderNumber)}: ${error?.message || error}`, error?.stack);
           finalResponse = aiResult.responseToUser?.trim() || AI_FALLBACK_REPLY;
         }
       }
@@ -1786,7 +1789,7 @@ export class MetaWhatsAppService {
               isBaileys,
             );
             pdfSent = !!docRes && !docRes.error;
-            if (pdfSent) this.logger.log(`📄 Menú PDF enviado a ${senderNumber} (caption = respuesta IA)`);
+            if (pdfSent) this.logger.log(`📄 Menú PDF enviado a ${maskPhone(senderNumber)} (caption = respuesta IA)`);
           } catch (e: any) {
             this.logger.error(`❌ Falló envío del PDF, se enviará solo texto: ${e?.message || e}`);
           }

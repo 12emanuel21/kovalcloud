@@ -15,7 +15,8 @@ export const RequiresFeature = (feature: Feature, source: FeatureSource = 'resta
 /**
  * Guard de planes: identifica el restaurante y rechaza con 403 si su plan no incluye el módulo. Va
  * después de los guards de acceso (el acceso al restaurante ya está validado). Sin restaurante
- * identificable no decide: lo resuelve el servicio (404 / 400).
+ * en la ruta usa el del JWT; sin ninguno solo deja pasar al SUPERADMIN (los demás: 403). Pedido o
+ * restaurante inexistente: no decide, lo resuelve el servicio (404).
  */
 @Injectable()
 export class FeatureGuard implements CanActivate {
@@ -43,7 +44,13 @@ export class FeatureGuard implements CanActivate {
     } else if (params.id) where = { id: params.id };
     else if (params.slug) where = { slug: params.slug };
     else if (typeof query.restaurantId === 'string' && query.restaurantId) where = { id: query.restaurantId };
-    if (!where) return true;
+    if (!where) {
+      // Sin restaurante en la ruta: se usa el del JWT; un usuario no SUPERADMIN sin restaurante no pasa el gate
+      const userRestaurantId = request.user?.restaurantId;
+      if (typeof userRestaurantId === 'string' && userRestaurantId) where = { id: userRestaurantId };
+      else if (request.user?.role === 'SUPERADMIN') return true;
+      else throw new ForbiddenException(featureDisabledMessage(required.feature));
+    }
 
     const restaurant = await this.prisma.restaurant.findUnique({ where, select: { planTier: true, enabledFeatures: true } });
     if (!restaurant) return true;

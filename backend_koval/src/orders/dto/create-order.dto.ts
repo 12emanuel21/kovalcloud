@@ -12,6 +12,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -37,6 +38,12 @@ export const ORDER_LIMITS = {
   items: 50,
 } as const;
 
+/** Unidades máximas por línea de pedido de la carta web (el bot no usa este tope) */
+export const MAX_ITEM_QUANTITY = 99;
+
+/** Tope del total de productos de un pedido, en COP (un pedido real de restaurante no se acerca) */
+export const MAX_ORDER_TOTAL_COP = 5_000_000;
+
 export class CreateOrderItemDto {
   @IsString()
   @IsNotEmpty()
@@ -44,6 +51,7 @@ export class CreateOrderItemDto {
 
   @IsInt()
   @Min(1)
+  @Max(MAX_ITEM_QUANTITY, { message: `Cada producto admite máximo ${MAX_ITEM_QUANTITY} unidades por pedido` })
   quantity: number;
 
   @IsNumber()

@@ -8,7 +8,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { MetaWhatsAppService } from '../meta-whatsapp/meta-whatsapp.service';
-import { CreateOrderDto, isWebMenuChannel } from './dto/create-order.dto';
+import { CreateOrderDto, isWebMenuChannel, MAX_ORDER_TOTAL_COP } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrderStatus, OrderType, Prisma, Role } from '@prisma/client';
@@ -218,6 +218,12 @@ export class OrdersService {
         subtotal,
       };
     });
+
+    if (calculatedTotal > MAX_ORDER_TOTAL_COP) {
+      throw new BadRequestException(
+        `El total del pedido supera el máximo permitido ($${MAX_ORDER_TOTAL_COP.toLocaleString('es-CO')} COP). Comunícate con el local para pedidos grandes.`,
+      );
+    }
 
     // 3.5. Domicilio manual: con tarifa fija se cobra de una vez; si no, nace en $0 y pendiente para
     //      que el local lo defina en el Kanban (según dirección, hora o clima) y se lo avise al cliente.

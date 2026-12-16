@@ -81,7 +81,7 @@ export class MetaWhatsAppController {
     const envVerifyToken = process.env.META_VERIFY_TOKEN;
 
     this.logger.log(
-      `🔍 [Multi-Tenant] Solicitud de verificación de Webhook para token: "${verifyToken}" (mode: ${activeMode})`,
+      `🔍 [Multi-Tenant] Solicitud de verificación de Webhook (mode: ${activeMode})`,
     );
 
     // 1. Consultar en PostgreSQL si existe un restaurante con este token o slug
@@ -112,7 +112,7 @@ export class MetaWhatsAppController {
     }
 
     this.logger.warn(
-      `🚫 [Multi-Tenant] Verificación rechazada. verifyToken="${verifyToken}", activeToken="${activeToken}", mode="${activeMode}"`,
+      `🚫 [Multi-Tenant] Verificación rechazada (token no coincide o restaurante no encontrado), mode="${activeMode}"`,
     );
     throw new ForbiddenException('Error de validación del token de verificación o restaurante no encontrado');
   }
@@ -137,7 +137,7 @@ export class MetaWhatsAppController {
     const ids = describeWebhookIds(payload);
     this.logger.log(
       `📥 Webhook POST recibido de ${isBaileys ? 'Baileys' : 'Meta'} ` +
-        `| ruta=/meta/webhook${verifyToken ? `/${verifyToken}` : ''} ` +
+        `| ruta=/meta/webhook${verifyToken ? '/<token>' : ''} ` +
         `| phone_number_id=[${ids.phoneIds.join(', ') || '-'}] waba_id=[${ids.wabaIds.join(', ') || '-'}] ` +
         `| firma=${metaSignature ? 'presente' : 'AUSENTE'} | rawBody=${req.rawBody?.length ?? 0} bytes`,
     );
@@ -216,12 +216,7 @@ export class MetaWhatsAppController {
       return { status: 'OK' };
     }
 
-    // Debug: log inmediato para confirmar que el POST llega al controlador
-    console.log('\n📥 Webhook POST recibido en controlador NestJS:', JSON.stringify(payload, null, 2));
-
     // Procesar en segundo plano de manera asíncrona no bloqueante (<200ms)
-    console.log('--- DEBUG SOURCE HEADER ---', source);
-    console.log('--- DEBUG ISBAILEYS ---', isBaileys);
     this.metaWhatsAppService
       .processIncomingWebhook(payload, verifyToken || '', isBaileys, trustedRestaurantIds)
       .catch((error) => {
