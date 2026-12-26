@@ -3,8 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calculator, Loader2, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-
-const API_URL = '/api';
+import { API_URL, apiErrorMessage } from '@/lib/admin/api';
+import { cop, copSmall, tokens, usd } from '@/lib/admin/format';
 
 interface UsageTotals {
   calls: number;
@@ -44,22 +44,11 @@ interface AiUsageReport {
   metaMarketingMessageUsd?: number;
 }
 
-const usd = (value: number) => `US$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: value < 1 ? 4 : 2 })}`;
-const cop = (value: number) => `$${Math.round(value).toLocaleString('es-CO')}`;
-/** Montos de pocos pesos (costo por pedido): con decimales, "$2,8" en vez de "$3" */
-const copSmall = (value: number) => (value < 100 ? `$${value.toLocaleString('es-CO', { maximumFractionDigits: 2 })}` : cop(value));
-const tokens = (value: number) => (value >= 1_000_000 ? `${(value / 1_000_000).toFixed(2)} M` : value >= 1000 ? `${(value / 1000).toFixed(1)} k` : String(value));
 
 /** Respaldo para la calculadora sin datos reales: ~3 llamadas por pedido de ~3.000 tokens con gemini-2.5-flash */
 const FALLBACK_COST_PER_ORDER_USD = 0.004;
 /** Respaldo de la tarifa de Meta por mensaje de marketing a Colombia si el backend no la envía */
 const FALLBACK_META_MARKETING_USD = 0.0125;
-
-async function apiErrorMessage(res: Response, fallback: string): Promise<string> {
-  const data = await res.json().catch(() => ({}));
-  const message = Array.isArray(data.message) ? data.message.join('. ') : data.message;
-  return message || fallback;
-}
 
 /** SuperAdmin › Consumo IA y Costos: tokens y costo real estimado por restaurante + calculadora para cotizar */
 export default function AiUsagePage() {

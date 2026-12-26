@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   Activity,
   BrainCircuit,
@@ -23,71 +22,13 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { API_URL, apiErrorMessage } from '@/lib/admin/api';
+import { ago, cop, usd } from '@/lib/admin/format';
+import { useGodMode } from '@/lib/admin/useGodMode';
+import type { CommandCenter, CommandCenterRow, WhatsAppState } from '@/components/admin/types';
 import { FEATURES, FEATURE_HINTS, FEATURE_LABELS, forgetPlanFeatures, type FeatureMap, type PlanTier } from '@/lib/plan-features';
 
-const API_URL = '/api';
 const REFRESH_MS = 30_000;
-
-type WhatsAppState = 'CONNECTED' | 'WARNING' | 'DISCONNECTED' | 'QR_REQUIRED' | 'ERROR' | 'UNKNOWN' | 'NOT_LINKED';
-
-interface WhatsAppStatus {
-  channel: 'META' | 'BAILEYS';
-  state: WhatsAppState;
-  since: string | null;
-  code: string | null;
-  message: string | null;
-  minutesDown: number | null;
-}
-
-interface CommandCenterRow {
-  id: string;
-  name: string;
-  slug: string;
-  planTier: PlanTier;
-  features: FeatureMap;
-  featureOverrides: Partial<FeatureMap>;
-  suspended: boolean;
-  whatsapp: WhatsAppStatus;
-  ordersToday: number;
-  ordersMonth: number;
-  salesMonth: number;
-  avgDailyOrders30: number;
-  estimatedDailyOrders: number | null;
-  declaredTableCount: number | null;
-  aiCostMonthUsd: number;
-  aiCostMonthCop: number;
-  hasIssues: boolean;
-}
-
-interface Ping {
-  ok: boolean;
-  latencyMs: number | null;
-  error?: string;
-}
-
-/** GET /superadmin/command-center */
-interface CommandCenter {
-  generatedAt: string;
-  usdCopRate: number;
-  summary: {
-    restaurants: { total: number; active: number; suspended: number };
-    ordersToday: number;
-    ordersMonth: number;
-    salesToday: number;
-    salesMonth: number;
-    aiCostMonth: { usd: number; cop: number };
-    aiProjectionMonth: { usd: number; cop: number };
-  };
-  radar: {
-    gemini: { status: 'OK' | 'RECENT' | 'ALERT'; openAlerts: number; lastError: { code: string; message: string; minutesAgo: number; resolved: boolean } | null };
-    infrastructure: { database: Ping; redis: Ping & { configured: boolean }; baileysService: Ping & { sessions: number } };
-    whatsapp: { connected: number; total: number; failing: Array<WhatsAppStatus & { restaurantId: string; name: string }> };
-    supportTickets: { open: number };
-  };
-  restaurants: CommandCenterRow[];
-  /** Interesados de la landing sin atender (estado NEW) */
-  newLeadsCount?: number;
-}
 
 /** Consolas externas (1 clic). Se configuran con NEXT_PUBLIC_LINK_* al construir el frontend */
 const QUICK_LINKS: Array<{ label: string; href: string; icon: LucideIcon }> = [
@@ -97,11 +38,6 @@ const QUICK_LINKS: Array<{ label: string; href: string; icon: LucideIcon }> = [
   { label: 'Cloudflare', href: process.env.NEXT_PUBLIC_LINK_CLOUDFLARE || 'https://dash.cloudflare.com/', icon: Cloud },
   { label: 'Hetzner Cloud', href: process.env.NEXT_PUBLIC_LINK_HETZNER || 'https://console.hetzner.cloud/', icon: Server },
 ];
-
-const cop = (value: number) => `$${Math.round(value).toLocaleString('es-CO')}`;
-const usd = (value: number) => `US$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: value < 1 ? 4 : 2 })}`;
-const ago = (minutes: number | null | undefined) =>
-  minutes === null || minutes === undefined ? '' : minutes < 1 ? 'hace instantes' : minutes < 60 ? `hace ${minutes} min` : minutes < 1440 ? `hace ${Math.round(minutes / 60)} h` : `hace ${Math.round(minutes / 1440)} d`;
 
 const WHATSAPP_BADGE: Record<WhatsAppState, { label: string; className: string }> = {
   CONNECTED: { label: '🟢 Conectado', className: 'text-emerald-300' },
@@ -118,12 +54,6 @@ const TONE = {
   warn: 'border-amber-500/40 bg-amber-500/10',
   bad: 'border-rose-500/50 bg-rose-500/15',
 } as const;
-
-async function apiErrorMessage(res: Response, fallback: string): Promise<string> {
-  const data = await res.json().catch(() => ({}));
-  const message = Array.isArray(data.message) ? data.message.join('. ') : data.message;
-  return message || fallback;
-}
 
 function RadarCard({ title, icon: Icon, tone, value, children, label }: { title: string; icon: LucideIcon; tone: keyof typeof TONE; value: string; children?: React.ReactNode; label: string }) {
   return (
@@ -256,8 +186,8 @@ type Filter = 'all' | 'issues' | 'active';
 
 /** SuperAdmin › Centro de Mando: Radar de Catástrofes, accesos rápidos, KPIs y tabla maestra */
 export default function CommandCenterPage() {
-  const { token, enterAsOwner } = useAuth();
-  const router = useRouter();
+  const { token } = useAuth();
+  const godMode = useGodMode();
   const [data, setData] = useState<CommandCenter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -354,11 +284,6 @@ export default function CommandCenterPage() {
     } finally {
       setSavingId(null);
     }
-  };
-
-  const godMode = (row: CommandCenterRow) => {
-    enterAsOwner({ id: row.id, name: row.name, slug: row.slug });
-    router.push('/dashboard');
   };
 
   const rows = useMemo(() => {

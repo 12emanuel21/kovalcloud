@@ -3,9 +3,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Inbox, Loader2, MessageCircle, RefreshCw, Search } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { API_URL, apiErrorMessage } from '@/lib/admin/api';
+import { formatDateTime, formatDay, formatTime } from '@/lib/admin/format';
 import { dailyOrdersLabel, leadGreeting, whatsappLink } from '@/lib/landing';
-
-const API_URL = '/api';
 
 const LEAD_STATUSES = ['NEW', 'CONTACTED', 'DEMO_SCHEDULED', 'WON', 'DISCARDED'] as const;
 type LeadStatus = (typeof LEAD_STATUSES)[number];
@@ -50,16 +50,6 @@ interface LeadsResponse {
 
 type Filter = 'ALL' | LeadStatus;
 
-async function apiErrorMessage(res: Response, fallback: string): Promise<string> {
-  const data = await res.json().catch(() => ({}));
-  const message = Array.isArray(data.message) ? data.message.join('. ') : data.message;
-  return message || fallback;
-}
-
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-const formatDay = (iso: string) => new Date(iso).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
-const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
 
 const selectClass =
   'min-h-10 rounded-lg border px-2.5 text-xs font-semibold outline-none focus:ring-2 focus:ring-violet-500/40 disabled:opacity-50 [color-scheme:dark]';
@@ -282,7 +272,7 @@ export default function AdminLeadsPage() {
               <li key={lead.id} className="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <LeadIdentity lead={lead} />
-                  <span className="shrink-0 text-xs text-zinc-500">{formatDate(lead.createdAt)}</span>
+                  <span className="shrink-0 text-xs text-zinc-500">{formatDateTime(lead.createdAt)}</span>
                 </div>
                 <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <div>

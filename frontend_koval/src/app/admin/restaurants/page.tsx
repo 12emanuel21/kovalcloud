@@ -2,26 +2,17 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Building2, CircleAlert, ExternalLink, LogIn, Pencil, Plus, RefreshCw } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { API_URL } from '@/lib/admin/api';
+import { formatDate } from '@/lib/admin/format';
+import { useGodMode } from '@/lib/admin/useGodMode';
 import NewRestaurantModal from '@/components/admin/NewRestaurantModal';
 import EditOwnerModal from '@/components/admin/EditOwnerModal';
 import type { AdminRestaurant, TenantUser } from '@/components/admin/types';
 
-const API_URL = '/api';
-
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' });
-
 export default function AdminHomePage() {
-  const { token, enterAsOwner } = useAuth();
-  const router = useRouter();
-
-  // Modo Dios: operar el dashboard del cliente con la sesión del SUPERADMIN
-  const handleEnterAsOwner = (restaurant: AdminRestaurant) => {
-    enterAsOwner({ id: restaurant.id, name: restaurant.name, slug: restaurant.slug });
-    router.push('/dashboard');
-  };
+  const { token } = useAuth();
+  const handleEnterAsOwner = useGodMode();
   const [restaurants, setRestaurants] = useState<AdminRestaurant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

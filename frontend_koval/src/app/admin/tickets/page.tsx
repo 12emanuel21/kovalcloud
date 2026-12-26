@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { ChevronDown, LifeBuoy, LogIn, RefreshCw } from 'lucide-react';
+import { API_URL, apiErrorMessage } from '@/lib/admin/api';
+import { useGodMode } from '@/lib/admin/useGodMode';
 import { useAuth } from '@/context/AuthContext';
 import {
   TICKET_PRIORITIES,
@@ -18,15 +19,7 @@ import {
 } from '@/lib/support-tickets';
 import { TicketPriorityBadge, TicketStatusBadge } from '@/components/support/TicketBadges';
 
-const API_URL = '/api';
-
 type StatusFilter = 'PENDING' | 'ALL' | TicketStatus;
-
-async function apiErrorMessage(res: Response, fallback: string): Promise<string> {
-  const data = await res.json().catch(() => ({}));
-  const message = Array.isArray(data.message) ? data.message.join('. ') : data.message;
-  return message || fallback;
-}
 
 const selectClass =
   'rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white outline-none focus:border-violet-500 disabled:opacity-50 [color-scheme:dark]';
@@ -36,8 +29,8 @@ const selectClass =
  * Los cambios reutilizan PATCH /restaurants/:id/tickets/:ticketId con el restaurante del ticket.
  */
 export default function AdminTicketsPage() {
-  const { token, enterAsOwner } = useAuth();
-  const router = useRouter();
+  const { token } = useAuth();
+  const godMode = useGodMode();
 
   const [tickets, setTickets] = useState<AdminSupportTicket[]>([]);
   const [loading, setLoading] = useState(true);
@@ -110,10 +103,7 @@ export default function AdminTicketsPage() {
   };
 
   // Modo Dios directo al panel de soporte del local
-  const openAsOwner = (ticket: AdminSupportTicket) => {
-    enterAsOwner(ticket.restaurant);
-    router.push('/dashboard/support');
-  };
+  const openAsOwner = (ticket: AdminSupportTicket) => godMode(ticket.restaurant, '/dashboard/support');
 
   const pendingCount = tickets.filter(isTicketPending).length;
   const urgentCount = tickets.filter((t) => isTicketPending(t) && t.priority === 'URGENT').length;
