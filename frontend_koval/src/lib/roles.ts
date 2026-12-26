@@ -32,8 +32,8 @@ export function canAccessDashboardPath(role: string | undefined, pathname: strin
 }
 
 export const ROLE_LABELS: Record<UserRole, string> = {
-  SUPERADMIN: 'Super Admin',
-  OWNER: 'Propietario',
+  SUPERADMIN: 'SuperAdmin',
+  OWNER: 'Dueño',
   KITCHEN: 'Cocina',
 };
 
