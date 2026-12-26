@@ -77,3 +77,13 @@ permiso explícito (regla 2).
 
 - Código y comentarios en español, como el resto del repo. Commits: `tipo(área): descripción`.
 - Cambios mínimos y enfocados; no refactorizar lo que no se pidió.
+
+## Modularidad
+
+- Máximo ~250 líneas por archivo nuevo o tocado (tope duro 350). Si un cambio lo supera, dividir
+  antes de seguir: página = composición; lógica en hooks `useX.ts`; UI en componentes de una sola
+  responsabilidad; tipos y helpers en `lib/` o `types.ts` compartidos.
+- Prohibido copiar helpers (`apiErrorMessage`, formatos de moneda/fecha, Modo Dios) o listas de
+  roles y rutas: importar el existente.
+- Los archivos que ya superan 350 líneas no crecen: cualquier cambio en ellos empieza extrayendo
+  el bloque que se va a tocar.
