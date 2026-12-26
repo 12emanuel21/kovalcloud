@@ -7,6 +7,8 @@ import { Building2, Cpu, Inbox, LifeBuoy, Loader2, LogOut, ShieldCheck, Radar } 
 import { useAuth } from '@/context/AuthContext';
 import { SudoProvider } from '@/context/SudoContext';
 import { homePathForRole } from '@/lib/roles';
+import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import { ThemeToggle } from '@/components/theme/ThemeToggle';
 
 const ADMIN_TABS = [
   { label: 'Centro de Mando', href: '/admin', icon: Radar },
@@ -21,14 +23,25 @@ const isTabActive = (pathname: string, href: string) =>
 
 /**
  * Zona global de plataforma: solo SUPERADMIN. Layout propio, sin el sidebar de restaurante.
- * (Protección de UX: el backend ya restringe a SUPERADMIN los endpoints globales.)
+ * Mismo tema claro/oscuro del dashboard: .koval-dashboard activa el modo claro de globals.css.
  */
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <ThemeProvider>
+      <div className="koval-dashboard">
+        <AdminShell>{children}</AdminShell>
+      </div>
+    </ThemeProvider>
+  );
+}
+
+function AdminShell({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, syncAuth, user, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const isSuperAdmin = user?.role === 'SUPERADMIN';
 
+  // Protección de UX: el backend ya restringe a SUPERADMIN los endpoints globales
   useEffect(() => {
     if (isLoading) return;
     if (!isAuthenticated) {
@@ -41,10 +54,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (isLoading || !isAuthenticated || !isSuperAdmin) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950">
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 dark:bg-[#0f172a]">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
-          <p className="text-xs font-semibold text-zinc-400">Verificando permisos...</p>
+          <p className="text-xs font-semibold text-gray-500 dark:text-slate-400">Verificando permisos...</p>
         </div>
       </div>
     );
@@ -53,61 +66,64 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     // Sudo Mode: editar al dueño de un restaurante pide el código 2FA si el SUPERADMIN lo tiene activo
     <SudoProvider>
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 antialiased">
-      <header className="border-b border-zinc-800 bg-zinc-900/80 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 md:px-6">
-          <Link href="/admin" className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500 text-sm font-black text-white shadow-lg shadow-violet-500/20">
-              K
-            </span>
-            <span className="text-lg font-black tracking-tight text-white">
-              Kobe<span className="text-violet-400">POS</span>
-            </span>
-            <span className="hidden items-center gap-1 rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-300 sm:inline-flex">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              SuperAdmin
-            </span>
-          </Link>
-
-          <div className="flex items-center gap-3">
-            <span className="hidden max-w-[240px] truncate text-sm text-zinc-400 sm:block" title={user?.email}>
-              {user?.email}
-            </span>
-            <button
-              type="button"
-              onClick={logout}
-              className="flex items-center gap-2 rounded-lg border border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-300 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400"
-            >
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Cerrar Sesión</span>
-            </button>
-          </div>
-        </div>
-
-        <nav aria-label="Secciones del panel" className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 md:px-6">
-          {ADMIN_TABS.map(({ label, href, icon: Icon }) => {
-            const active = isTabActive(pathname, href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                aria-current={active ? 'page' : undefined}
-                className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition-colors ${
-                  active
-                    ? 'border-violet-400 text-white'
-                    : 'border-transparent text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {label}
+      <div className="min-h-screen bg-gray-50 text-gray-900 antialiased dark:bg-[#0f172a] dark:text-slate-100">
+        <header className="border-b border-gray-200 bg-white dark:border-slate-800 dark:bg-[#0f172a]">
+          <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Link href="/admin" className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500 text-sm font-black text-white">K</span>
+                <span className="text-lg font-black tracking-tight text-gray-900 dark:text-white">
+                  Kobe<span className="text-violet-400">POS</span>
+                </span>
               </Link>
-            );
-          })}
-        </nav>
-      </header>
+              {/* Insignia siempre visible: deja claro que es la zona de plataforma, no la de un restaurante */}
+              <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[11px] font-semibold text-violet-300">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+                SuperAdmin
+              </span>
+            </div>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 md:px-6">{children}</main>
-    </div>
+            <div className="flex shrink-0 items-center gap-3">
+              <ThemeToggle />
+              <span className="hidden max-w-[240px] truncate text-sm text-gray-500 sm:block dark:text-slate-400" title={user?.email}>
+                {user?.email}
+              </span>
+              <button
+                type="button"
+                onClick={logout}
+                aria-label="Cerrar sesión"
+                className="flex min-h-10 items-center gap-2 rounded-lg border border-gray-200 px-3 text-xs font-medium text-gray-700 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-600 dark:border-slate-700 dark:text-slate-300 dark:hover:text-rose-400"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="hidden sm:inline">Cerrar Sesión</span>
+              </button>
+            </div>
+          </div>
+
+          <nav aria-label="Secciones del panel" className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 md:px-6">
+            {ADMIN_TABS.map(({ label, href, icon: Icon }) => {
+              const active = isTabActive(pathname, href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors ${
+                    active
+                      ? 'border-violet-500 text-gray-900 dark:text-white'
+                      : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-800 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+        </header>
+
+        <main className="mx-auto max-w-6xl px-4 py-8 md:px-6">{children}</main>
+      </div>
     </SudoProvider>
   );
 }
