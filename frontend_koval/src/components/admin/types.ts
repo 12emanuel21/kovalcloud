@@ -25,6 +25,10 @@ export interface AdminRestaurant extends RestaurantRef {
   /** Perfil para cotizar (solo SuperAdmin): pedidos aproximados por día y mesas declaradas */
   estimatedDailyOrders?: number | null;
   declaredTableCount?: number | null;
+  /** Nivel de plan crudo (valor desconocido o vacío = PRO, ver resolvePlanTier) */
+  planTier?: string | null;
+  /** Overrides de módulos sobre los del nivel (crudo; null = solo los del nivel) */
+  enabledFeatures?: Partial<FeatureMap> | null;
 }
 
 export type WhatsAppState = 'CONNECTED' | 'WARNING' | 'DISCONNECTED' | 'QR_REQUIRED' | 'ERROR' | 'UNKNOWN' | 'NOT_LINKED';
