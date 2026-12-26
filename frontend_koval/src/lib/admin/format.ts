@@ -1,12 +1,14 @@
 /** Formatos compartidos del panel SuperAdmin (pesos colombianos, dólares, fechas, tokens) */
 
-export const cop = (value: number) => `$${Math.round(value).toLocaleString('es-CO')}`;
+/** Pesos con sufijo explícito: "$1.376 COP" (los dólares llevan "US$") */
+export const cop = (value: number) => `$${Math.round(value).toLocaleString('es-CO')} COP`;
 
 export const usd = (value: number) =>
   `US$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: value < 1 ? 4 : 2 })}`;
 
 /** Montos de pocos pesos (costo por pedido): con decimales, "$2,8" en vez de "$3" */
-export const copSmall = (value: number) => (value < 100 ? `$${value.toLocaleString('es-CO', { maximumFractionDigits: 2 })}` : cop(value));
+export const copSmall = (value: number) =>
+  value < 100 ? `$${value.toLocaleString('es-CO', { maximumFractionDigits: 2 })} COP` : cop(value);
 
 export const tokens = (value: number) =>
   value >= 1_000_000 ? `${(value / 1_000_000).toFixed(2)} M` : value >= 1000 ? `${(value / 1000).toFixed(1)} k` : String(value);
