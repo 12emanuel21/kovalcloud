@@ -44,7 +44,7 @@ export interface AiUsageReport {
 
 const LOAD_ERROR = 'No se pudo cargar el consumo de IA';
 
-/** GET /admin/ai-usage: carga al abrir y recarga manual */
+/** GET /admin/ai-usage: carga al abrir y recarga manual (misma consulta) */
 export function useAiUsage() {
   const { token } = useAuth();
   const [report, setReport] = useState<AiUsageReport | null>(null);
@@ -66,24 +66,11 @@ export function useAiUsage() {
     }
   }, [token]);
 
+  // Carga inicial con la misma función que usa el botón Actualizar (una sola consulta a GET /admin/ai-usage)
   useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    fetch(`${API_URL}/admin/ai-usage`, { cache: 'no-store', headers: authHeaders(token) })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(await apiErrorMessage(res, LOAD_ERROR));
-        return res.json() as Promise<AiUsageReport>;
-      })
-      .then((data) => {
-        if (!cancelled) setReport(data);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : LOAD_ERROR);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial de datos remotos
+    void load();
+  }, [load]);
 
   return { report, error, loading, load };
 }
