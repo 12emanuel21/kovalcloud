@@ -44,7 +44,7 @@ export default function PlanTierSelect({ restaurant, token, onSaved, onError }: 
       value={tier}
       disabled={saving}
       onChange={(e) => change(e.target.value as PlanTier)}
-      className="h-10 rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-sm font-semibold text-white outline-none focus:border-violet-500 disabled:opacity-50"
+      className="h-10 w-28 rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-sm font-semibold text-white outline-none focus:border-violet-500 disabled:opacity-50"
     >
       {(Object.keys(PLAN_LABELS) as PlanTier[]).map((value) => (
         <option key={value} value={value}>

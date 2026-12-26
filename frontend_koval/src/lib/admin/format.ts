@@ -26,6 +26,9 @@ export const ago = (minutes: number | null | undefined) =>
           : `hace ${Math.round(minutes / 1440)} d`;
 
 export const formatDate = (iso: string) => new Date(iso).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' });
+/** Fecha corta sin punto tras el mes: "10 dic 2026" */
+export const formatDateShort = (iso: string) =>
+  new Date(iso).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, '');
 export const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 export const formatDay = (iso: string) => new Date(iso).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });

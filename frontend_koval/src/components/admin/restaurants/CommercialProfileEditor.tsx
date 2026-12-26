@@ -43,7 +43,7 @@ export default function CommercialProfileEditor({ restaurant, token, onSaved, on
   };
 
   return (
-    <div className="flex items-center justify-center gap-2">
+    <div className="flex items-center justify-center gap-1.5">
       {FIELDS.map(({ field, label, title }) => (
         <input
           // Al guardar cambia el valor: la key reinicia el campo con el dato del servidor
@@ -60,7 +60,7 @@ export default function CommercialProfileEditor({ restaurant, token, onSaved, on
             if (e.key === 'Enter') e.currentTarget.blur();
           }}
           aria-label={`${label} de ${restaurant.name}`}
-          className="h-10 w-20 rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-center text-sm text-white outline-none focus:border-violet-500 disabled:opacity-50"
+          className="h-10 w-16 rounded-lg border border-zinc-700 bg-zinc-950 px-2 text-center text-sm text-white outline-none focus:border-violet-500 disabled:opacity-50"
         />
       ))}
     </div>

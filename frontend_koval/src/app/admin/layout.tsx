@@ -8,7 +8,6 @@ import { useAuth } from '@/context/AuthContext';
 import { SudoProvider } from '@/context/SudoContext';
 import { homePathForRole } from '@/lib/roles';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
-import { ThemeToggle } from '@/components/theme/ThemeToggle';
 
 const ADMIN_TABS = [
   { label: 'Centro de Mando', href: '/admin', icon: Radar },
@@ -23,11 +22,12 @@ const isTabActive = (pathname: string, href: string) =>
 
 /**
  * Zona global de plataforma: solo SUPERADMIN. Layout propio, sin el sidebar de restaurante.
- * Mismo tema claro/oscuro del dashboard: .koval-dashboard activa el modo claro de globals.css.
+ * Tema claro fijo (forcedTheme): no escribe la preferencia guardada, así el dashboard conserva la suya.
+ * .koval-dashboard activa el modo claro de globals.css.
  */
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <ThemeProvider>
+    <ThemeProvider forcedTheme="light">
       <div className="koval-dashboard">
         <AdminShell>{children}</AdminShell>
       </div>
@@ -68,7 +68,7 @@ function AdminShell({ children }: { children: React.ReactNode }) {
     <SudoProvider>
       <div className="min-h-screen bg-gray-50 text-gray-900 antialiased dark:bg-[#0f172a] dark:text-slate-100">
         <header className="border-b border-gray-200 bg-white dark:border-slate-800 dark:bg-[#0f172a]">
-          <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 md:px-6">
+          <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
             <div className="flex min-w-0 items-center gap-2.5">
               <Link href="/admin" className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500 text-sm font-black text-white">K</span>
@@ -84,7 +84,6 @@ function AdminShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="flex shrink-0 items-center gap-3">
-              <ThemeToggle />
               <span className="hidden max-w-[240px] truncate text-sm text-gray-500 sm:block dark:text-slate-400" title={user?.email}>
                 {user?.email}
               </span>
@@ -100,7 +99,7 @@ function AdminShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <nav aria-label="Secciones del panel" className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 md:px-6">
+          <nav aria-label="Secciones del panel" className="mx-auto flex max-w-[1440px] gap-1 overflow-x-auto px-4 sm:px-6 lg:px-8">
             {ADMIN_TABS.map(({ label, href, icon: Icon }) => {
               const active = isTabActive(pathname, href);
               return (
@@ -122,7 +121,7 @@ function AdminShell({ children }: { children: React.ReactNode }) {
           </nav>
         </header>
 
-        <main className="mx-auto max-w-6xl px-4 py-8 md:px-6">{children}</main>
+        <main className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">{children}</main>
       </div>
     </SudoProvider>
   );
