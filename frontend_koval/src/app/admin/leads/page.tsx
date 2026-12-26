@@ -1,148 +1,21 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Inbox, Loader2, MessageCircle, RefreshCw, Search } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
-import { API_URL, apiErrorMessage } from '@/lib/admin/api';
+import React from 'react';
+import { Inbox, Loader2, RefreshCw, Search } from 'lucide-react';
+import { dailyOrdersLabel } from '@/lib/landing';
 import { formatDateTime, formatDay, formatTime } from '@/lib/admin/format';
-import { dailyOrdersLabel, leadGreeting, whatsappLink } from '@/lib/landing';
-
-const LEAD_STATUSES = ['NEW', 'CONTACTED', 'DEMO_SCHEDULED', 'WON', 'DISCARDED'] as const;
-type LeadStatus = (typeof LEAD_STATUSES)[number];
-
-const STATUS_LABELS: Record<LeadStatus, string> = {
-  NEW: 'Nuevo',
-  CONTACTED: 'Contactado',
-  DEMO_SCHEDULED: 'Demo agendada',
-  WON: 'Cliente',
-  DISCARDED: 'Descartado',
-};
-
-const STATUS_STYLES: Record<LeadStatus, string> = {
-  NEW: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200',
-  CONTACTED: 'border-sky-500/40 bg-sky-500/15 text-sky-200',
-  DEMO_SCHEDULED: 'border-violet-500/40 bg-violet-500/15 text-violet-200',
-  WON: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
-  DISCARDED: 'border-zinc-600 bg-zinc-800 text-zinc-400',
-};
-
-interface Lead {
-  id: string;
-  name: string;
-  restaurantName: string;
-  city: string;
-  phone: string;
-  dailyOrdersRange: string | null;
-  planInterest: 'PLUS' | 'PRO' | null;
-  message: string | null;
-  source: string;
-  status: LeadStatus;
-  notes: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface LeadsResponse {
-  leads: Lead[];
-  counts: Record<LeadStatus, number>;
-  total: number;
-}
-
-type Filter = 'ALL' | LeadStatus;
-
-
-const selectClass =
-  'min-h-10 rounded-lg border px-2.5 text-xs font-semibold outline-none focus:ring-2 focus:ring-violet-500/40 disabled:opacity-50 [color-scheme:dark]';
+import { LEAD_STATUSES, STATUS_LABELS, type LeadFilter } from '@/components/admin/leads/leads-constants';
+import { useLeads } from '@/components/admin/leads/useLeads';
+import { LeadIdentity, SourceBadge, StatusSelect, WhatsAppButton } from '@/components/admin/leads/LeadParts';
+import NotesEditor from '@/components/admin/leads/NotesEditor';
 
 /** SuperAdmin › Interesados: solicitudes de demo que llegan desde la landing (kobepos.com) */
 export default function AdminLeadsPage() {
-  const { token } = useAuth();
-  const [data, setData] = useState<LeadsResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<Filter>('ALL');
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  // La búsqueda se aplica al dejar de escribir
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 350);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const fetchLeads = useCallback(async (): Promise<LeadsResponse> => {
-    const params = new URLSearchParams();
-    if (filter !== 'ALL') params.set('status', filter);
-    if (query) params.set('q', query);
-    const res = await fetch(`${API_URL}/superadmin/leads${params.size ? `?${params}` : ''}`, {
-      cache: 'no-store',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) throw new Error(await apiErrorMessage(res, 'No se pudieron cargar los interesados'));
-    return res.json();
-  }, [token, filter, query]);
-
-  // setState solo en los callbacks de la promesa
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    fetchLeads()
-      .then((next) => {
-        if (cancelled) return;
-        setData(next);
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'No se pudieron cargar los interesados');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token, fetchLeads, reloadKey]);
-
-  const patchLead = async (lead: Lead, patch: { status?: LeadStatus; notes?: string }) => {
-    setSavingId(lead.id);
-    setError(null);
-    try {
-      const res = await fetch(`${API_URL}/superadmin/leads/${lead.id}`, {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) throw new Error(await apiErrorMessage(res, 'No se pudo guardar el cambio'));
-      const saved = (await res.json()) as Lead;
-      setData((prev) => {
-        if (!prev) return prev;
-        const counts = { ...prev.counts };
-        if (saved.status !== lead.status) {
-          counts[lead.status] = Math.max(0, counts[lead.status] - 1);
-          counts[saved.status] += 1;
-        }
-        // Si hay filtro de estado y el interesado ya no aplica, sale de la lista
-        const leads =
-          filter !== 'ALL' && saved.status !== filter
-            ? prev.leads.filter((l) => l.id !== saved.id)
-            : prev.leads.map((l) => (l.id === saved.id ? saved : l));
-        return { ...prev, leads, counts };
-      });
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el cambio');
-      return false;
-    } finally {
-      setSavingId(null);
-    }
-  };
-
+  const { data, error, loading, filter, setFilter, search, setSearch, query, savingId, patchLead, reload } = useLeads();
   const leads = data?.leads ?? [];
-  const tabs: Array<{ id: Filter; label: string; count: number | undefined }> = [
+  const tabs: Array<{ id: LeadFilter; label: string; count: number | undefined }> = [
     { id: 'ALL', label: 'Todos', count: data?.total },
-    ...LEAD_STATUSES.map((status) => ({ id: status as Filter, label: STATUS_LABELS[status], count: data?.counts[status] })),
+    ...LEAD_STATUSES.map((status) => ({ id: status as LeadFilter, label: STATUS_LABELS[status], count: data?.counts[status] })),
   ];
 
   return (
@@ -154,7 +27,7 @@ export default function AdminLeadsPage() {
         </div>
         <button
           type="button"
-          onClick={() => setReloadKey((k) => k + 1)}
+          onClick={reload}
           className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-700 px-3 text-sm text-zinc-300 transition hover:bg-zinc-800"
         >
           <RefreshCw className="h-4 w-4" /> Actualizar
@@ -304,93 +177,5 @@ export default function AdminLeadsPage() {
         </>
       )}
     </div>
-  );
-}
-
-function LeadIdentity({ lead }: { lead: Lead }) {
-  return (
-    <div className="min-w-0">
-      <p className="font-semibold text-white">{lead.restaurantName}</p>
-      <p className="text-xs text-zinc-400">
-        {lead.name} · <span className="font-mono">{lead.phone}</span>
-      </p>
-      {lead.planInterest && (
-        <span className="mt-1 inline-block rounded-md border border-violet-500/40 bg-violet-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-violet-200">
-          Interés: Plan {lead.planInterest === 'PRO' ? 'Pro' : 'Plus'}
-        </span>
-      )}
-      {lead.message && (
-        <p className="mt-1.5 max-w-sm whitespace-pre-line text-xs italic text-zinc-400" title={lead.message}>
-          “{lead.message.length > 220 ? `${lead.message.slice(0, 220)}…` : lead.message}”
-        </p>
-      )}
-    </div>
-  );
-}
-
-function SourceBadge({ source }: { source: string }) {
-  return <span className="inline-block rounded-md border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-zinc-300">{source}</span>;
-}
-
-function StatusSelect({ lead, disabled, onChange }: { lead: Lead; disabled: boolean; onChange: (status: LeadStatus) => void }) {
-  return (
-    <select
-      aria-label={`Estado de ${lead.restaurantName}`}
-      value={lead.status}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value as LeadStatus)}
-      className={`${selectClass} ${STATUS_STYLES[lead.status]}`}
-    >
-      {LEAD_STATUSES.map((status) => (
-        <option key={status} value={status} className="bg-zinc-900 text-white">
-          {STATUS_LABELS[status]}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-function NotesEditor({ lead, saving, onSave }: { lead: Lead; saving: boolean; onSave: (notes: string) => Promise<boolean> }) {
-  const [draft, setDraft] = useState(lead.notes ?? '');
-  const dirty = draft.trim() !== (lead.notes ?? '').trim();
-  return (
-    <div className="flex items-start gap-1.5">
-      <textarea
-        aria-label={`Notas de ${lead.restaurantName}`}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        maxLength={2000}
-        rows={2}
-        placeholder="Notas internas…"
-        className="min-h-10 w-full resize-y rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-600 outline-none focus:border-violet-500"
-      />
-      {dirty && (
-        <button
-          type="button"
-          onClick={() => onSave(draft)}
-          disabled={saving}
-          aria-label="Guardar notas"
-          title="Guardar notas"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white transition hover:bg-violet-500 disabled:opacity-50"
-        >
-          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function WhatsAppButton({ lead }: { lead: Lead }) {
-  const href = whatsappLink(lead.phone, leadGreeting(lead));
-  if (!href) return <span className="text-xs text-zinc-500">Número inválido</span>;
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#25D366] px-3 text-xs font-bold text-white shadow-sm transition hover:brightness-105"
-    >
-      <MessageCircle className="h-4 w-4" aria-hidden /> Abrir WhatsApp
-    </a>
   );
 }
