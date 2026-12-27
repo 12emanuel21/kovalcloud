@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { hasPermission } from '@/lib/permissions';
 import { RESTAURANT_TIMEZONE } from '@/lib/business-hours';
 
 const API_URL = '/api';
@@ -57,7 +58,7 @@ export function ExportOrdersButton() {
     };
   }, [open]);
 
-  if (user?.role !== 'OWNER' && user?.role !== 'SUPERADMIN') return null;
+  if (!hasPermission(user, 'reports.view')) return null;
 
   const download = async () => {
     if (!restaurantId) return;

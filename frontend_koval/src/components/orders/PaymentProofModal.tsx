@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, FileText, Loader2, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { useCan } from '@/hooks/usePermission';
 import { useChatMediaUrl } from '@/components/chats/ChatMedia';
 import { orderNumberLabel } from '@/lib/order-number';
 
@@ -38,6 +39,9 @@ export default function PaymentProofModal({
   onConfirmed: (updated: ConfirmedPayment) => void;
 }) {
   const { token } = useAuth();
+  const can = useCan();
+  // El backend exige orders.manage + pos.use para confirmar el pago
+  const canConfirm = can('orders.manage') && can('pos.use');
   const { url, loading, failed } = useChatMediaUrl(order.restaurantId, order.paymentProofUrl);
   const isPdf = order.paymentProofUrl?.endsWith('.pdf');
   const paid = order.paymentStatus === 'PAID';
@@ -114,7 +118,8 @@ export default function PaymentProofModal({
               <button
                 type="button"
                 onClick={confirm}
-                disabled={saving}
+                disabled={saving || !canConfirm}
+                title={canConfirm ? undefined : 'Confirmar pagos requiere permiso de gestionar pedidos y usar la caja'}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-2.5 text-sm font-black text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { hasPermission } from '@/lib/permissions';
 import {
   type BusinessHours,
   formatLocalTime,
@@ -34,12 +35,12 @@ async function apiErrorMessage(res: Response, fallback: string): Promise<string>
  * Panel "Turno / Horario" (Kanban de pedidos y Ajustes > Horarios): muestra si el local recibe pedidos,
  * permite prorrogar el horario (+30 min, +1 h o minutos a medida) y, con tiempo extra activo,
  * terminarlo al instante ("Cerrar ahora"). La carta pública lo refleja en segundos.
- * Para el OWNER y el SUPERADMIN (en Modo Dios); el backend también lo exige.
+ * Requiere settings.edit; el backend también lo exige.
  */
 export function ShiftExtensionPanel() {
   const { user, restaurantId, token } = useAuth();
-  // OWNER de su local, o SUPERADMIN en Modo Dios (el backend permite ambos)
-  const canManage = user?.role === 'OWNER' || user?.role === 'SUPERADMIN';
+  // Permiso settings.edit del perfil (SUPERADMIN en Modo Dios lo tiene siempre)
+  const canManage = hasPermission(user, 'settings.edit');
 
   const [shift, setShift] = useState<ShiftState | null>(null);
   const [now, setNow] = useState(() => new Date());

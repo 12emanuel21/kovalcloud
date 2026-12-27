@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, use, useMemo } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from '@/context/AuthContext';
-import PrepareActions from '@/components/orders/PrepareActions';
+import KitchenOrderActions from '@/components/orders/KitchenOrderActions';
 import DispatchModal from '@/components/orders/DispatchModal';
 import { orderNumberLabel } from '@/lib/order-number';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
@@ -407,32 +407,15 @@ export default function KitchenPage({ params }: { params: Promise<{ restaurantId
 
                     {/* Acciones */}
                     <div className="pt-3 border-t border-slate-800">
-                      {isPending ? (
-                        <PrepareActions
-                          size="lg"
-                          busy={updatingOrderId === order.id}
-                          onPrepare={(minutes) => updateStatus(order.id, 'PREPARING', minutes)}
-                          onReject={() => updateStatus(order.id, 'CANCELLED')}
-                        />
-                      ) : order.orderType === 'DELIVERY' ? (
-                        <button
-                          disabled={updatingOrderId === order.id}
-                          onClick={() => setDispatchOrder(order)}
-                          className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg py-2.5 font-medium transition-colors"
-                        >
-                          <Motorbike className="h-4 w-4" />
-                          Avanzar a En Camino
-                        </button>
-                      ) : (
-                        <button
-                          disabled={updatingOrderId === order.id}
-                          onClick={() => updateStatus(order.id, 'DELIVERED')}
-                          className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg py-2.5 font-medium transition-colors"
-                        >
-                          <CircleCheck className="h-4 w-4" />
-                          Entregar
-                        </button>
-                      )}
+                      <KitchenOrderActions
+                        isPending={isPending}
+                        isDelivery={order.orderType === 'DELIVERY'}
+                        busy={updatingOrderId === order.id}
+                        onPrepare={(minutes) => updateStatus(order.id, 'PREPARING', minutes)}
+                        onReject={() => updateStatus(order.id, 'CANCELLED')}
+                        onDispatch={() => setDispatchOrder(order)}
+                        onDeliver={() => updateStatus(order.id, 'DELIVERED')}
+                      />
                     </div>
                   </article>
                 );
