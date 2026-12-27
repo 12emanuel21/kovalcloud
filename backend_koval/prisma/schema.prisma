@@ -48,8 +48,27 @@ model User {
   // Cuenta de cocina de una sede: su KDS solo recibe los pedidos de esa sede (null = todas)
   branchId     String?
   branch       Branch?     @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  // Perfil de permisos (null = se usa el del sistema según el rol)
+  roleProfileId String?
+  roleProfile   RoleProfile? @relation(fields: [roleProfileId], references: [id], onDelete: Restrict)
 
   @@index([restaurantId])
+  @@index([roleProfileId])
+}
+
+// Perfil de permisos asignable a usuarios (los del sistema: admin, caja, cocina)
+model RoleProfile {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String   @unique
+  description String?
+  baseRole    Role
+  homePath    String
+  permissions String[]
+  isSystem    Boolean  @default(false)
+  users       User[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 model Plan {
