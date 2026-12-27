@@ -2,12 +2,20 @@ import { ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { Role } from '@prisma/client';
-import { KITCHEN_ACCESS_KEY } from '../decorators/kitchen-access.decorator';
+import { resolveRoutePolicy } from '../../permissions/route-policy';
+import { assertPermissions } from '../../permissions/require-permissions';
+
+/** Mensaje cuando una ruta autenticada no declara su política de acceso (lo vigila route-policy.spec) */
+export const NO_ROUTE_POLICY_MESSAGE = 'Ruta sin política de acceso';
 
 /**
- * Autenticación JWT + política base de RBAC para el personal de cocina:
- * KITCHEN solo puede usar los endpoints marcados con @KitchenAccess() (denegado por defecto),
- * así cualquier endpoint nuevo queda cerrado para cocina hasta habilitarlo explícitamente.
+ * Autenticación JWT + política de acceso deny-by-default para TODOS los roles salvo SUPERADMIN.
+ * Tras validar el token, el handler (o su clase; la del handler manda) debe declarar UNA de estas marcas:
+ *  - @RequirePermissions(...keys): req.user.permissions (perfil ∩ plan, que JwtStrategy recarga de la
+ *    BD en cada request) debe incluirlas todas. Se evalúa aquí, sobre req.user, sin otra consulta.
+ *  - @Roles(SUPERADMIN) únicamente (rutas de plataforma): cualquier otro rol recibe 403.
+ *  - @SessionAccess(): rutas de la propia sesión.
+ * Sin marca -> 403. Los permisos se suman a TenantGuard/FeatureGuard/SudoGuard, no los sustituyen.
  */
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
@@ -20,15 +28,15 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     if (!authenticated) return false;
 
     const { user } = context.switchToHttp().getRequest();
-    if (user?.role === Role.KITCHEN) {
-      const kitchenAllowed = this.reflector.getAllAndOverride<boolean>(KITCHEN_ACCESS_KEY, [
-        context.getHandler(),
-        context.getClass(),
-      ]);
-      if (!kitchenAllowed) {
-        throw new ForbiddenException('El personal de cocina no tiene acceso a esta sección');
-      }
+    if (user?.role === Role.SUPERADMIN) return true;
+
+    const policy = resolveRoutePolicy((key, target) => this.reflector.get(key, target as never), context.getHandler(), context.getClass());
+    if (policy?.kind === 'permissions') {
+      assertPermissions(user?.permissions, policy.keys);
+      return true;
     }
-    return true;
+    if (policy?.kind === 'superadmin') throw new ForbiddenException(`Se requiere uno de los siguientes roles: ${policy.roles.join(', ')}`);
+    if (policy?.kind === 'session') return true;
+    throw new ForbiddenException(NO_ROUTE_POLICY_MESSAGE);
   }
 }

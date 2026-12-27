@@ -1,3 +1,4 @@
+import { ALL_PERMISSION_KEYS } from '../permissions/permissions.catalog';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Role } from '@prisma/client';
@@ -9,9 +10,9 @@ import { SUDO_SCOPE, sudoTokenSecret } from '../auth/sudo';
 const RESTAURANT_A = 'rest-a';
 const RESTAURANT_B = 'rest-b';
 
-const owner = { id: 'owner-a', role: Role.OWNER, restaurantId: RESTAURANT_A };
+const owner = { id: 'owner-a', role: Role.OWNER, restaurantId: RESTAURANT_A, permissions: [...ALL_PERMISSION_KEYS] };
 const superadmin = { id: 'sa', role: Role.SUPERADMIN, restaurantId: null };
-const kitchen = { id: 'kitchen-a', role: Role.KITCHEN, restaurantId: RESTAURANT_A };
+const kitchen = { id: 'kitchen-a', role: Role.KITCHEN, restaurantId: RESTAURANT_A, permissions: ['kds.view', 'orders.view', 'orders.manage'] };
 
 describe('UsersService (gestión de equipo)', () => {
   let prisma: any;

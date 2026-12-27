@@ -1,18 +1,16 @@
+import { RequirePermissions } from '../permissions/permissions.decorator';
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { Role } from '@prisma/client';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantGuard } from '../auth/guards/tenant.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { TenantParam } from '../auth/decorators/tenant-param.decorator';
 import { BranchesService } from './branches.service';
 import { CreateBranchDto, UpdateBranchDto } from './dto/branch.dto';
 
 /** Sedes de la marca (Ajustes > Sedes): OWNER o SUPERADMIN del local */
 @Controller('restaurants/:id/branches')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-@Roles(Role.OWNER, Role.SUPERADMIN)
+@UseGuards(JwtAuthGuard, TenantGuard)
+@RequirePermissions('settings.edit')
 @TenantParam('id')
 export class BranchesController {
   constructor(private readonly branches: BranchesService) {}

@@ -1,9 +1,10 @@
+import { ALL_PERMISSION_KEYS } from '../permissions/permissions.catalog';
 import { NotFoundException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { UsersService } from './users.service';
 
 describe('UsersService · sede de las cuentas de cocina', () => {
-  const owner = { id: 'owner-a', role: Role.OWNER, restaurantId: 'rest-a' };
+  const owner = { id: 'owner-a', role: Role.OWNER, restaurantId: 'rest-a', permissions: [...ALL_PERMISSION_KEYS] };
   const build = (target: Record<string, unknown> | null, branch: Record<string, unknown> | null = { id: 'b-60' }) => {
     const prisma: any = {
       user: {

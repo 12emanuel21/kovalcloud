@@ -1,10 +1,8 @@
+import { RequirePermissions } from '../permissions/permissions.decorator';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Res, StreamableFile, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
-import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantGuard } from '../auth/guards/tenant.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { TenantParam } from '../auth/decorators/tenant-param.decorator';
 import { ChatsService } from './chats.service';
 import { SendChatMessageDto, SetHandoverDto } from './dto/chat-actions.dto';
@@ -14,8 +12,8 @@ import { SendChatMessageDto, SetHandoverDto } from './dto/chat-actions.dto';
  * o el SUPERADMIN (incluido el Modo Dios); KITCHEN queda fuera.
  */
 @Controller('restaurants/:id/chats')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-@Roles(Role.OWNER, Role.SUPERADMIN)
+@UseGuards(JwtAuthGuard, TenantGuard)
+@RequirePermissions('chats.view')
 @TenantParam('id')
 export class ChatsController {
   constructor(private readonly chatsService: ChatsService) {}
@@ -57,18 +55,21 @@ export class ChatsController {
   }
 
   /** Mensaje manual al cliente desde el panel (pausa el bot de esa conversación) */
+  @RequirePermissions('chats.view', 'chats.reply')
   @Post(':phone/messages')
   sendMessage(@Param('id') restaurantId: string, @Param('phone') phone: string, @Body() dto: SendChatMessageDto) {
     return this.chatsService.sendManualMessage(restaurantId, phone, dto.text);
   }
 
   /** Reinicia el contexto de la IA para este cliente (reemplaza al comando público "reset") */
+  @RequirePermissions('chats.view', 'chats.reply')
   @Post(':phone/reset')
   @HttpCode(HttpStatus.OK)
   resetContext(@Param('id') restaurantId: string, @Param('phone') phone: string) {
     return this.chatsService.resetContext(restaurantId, phone);
   }
 
+  @RequirePermissions('chats.view', 'chats.reply')
   @Patch(':phone/handover')
   @HttpCode(HttpStatus.OK)
   setHandover(@Param('id') restaurantId: string, @Param('phone') phone: string, @Body() dto: SetHandoverDto) {

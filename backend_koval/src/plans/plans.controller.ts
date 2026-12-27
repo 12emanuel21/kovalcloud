@@ -1,11 +1,8 @@
 import { Controller, Get, NotFoundException, Param, UseGuards } from '@nestjs/common';
-import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantGuard } from '../auth/guards/tenant.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { TenantParam } from '../auth/decorators/tenant-param.decorator';
-import { KitchenAccess } from '../auth/decorators/kitchen-access.decorator';
+import { SessionAccess } from '../auth/decorators/session-access.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { FEATURE_LABELS, resolveFeatures, resolvePlanTier } from './plan-features';
 
@@ -14,9 +11,10 @@ import { FEATURE_LABELS, resolveFeatures, resolvePlanTier } from './plan-feature
  * Dios (el SUPERADMIN opera el panel de un local sin ser su usuario).
  */
 @Controller('restaurants/:id/features')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-@Roles(Role.OWNER, Role.SUPERADMIN, Role.KITCHEN)
-@KitchenAccess()
+// Acceso de sesión: solo expone qué módulos tiene el plan del propio restaurante (TenantGuard), sin datos del negocio.
+// Todo el panel lo necesita para ocultar módulos, sea cual sea el perfil.
+@UseGuards(JwtAuthGuard, TenantGuard)
+@SessionAccess()
 @TenantParam('id')
 export class PlansController {
   constructor(private readonly prisma: PrismaService) {}

@@ -1,13 +1,10 @@
 import { FeatureGuard, RequiresFeature } from '../plans/feature.guard';
 import { Res, StreamableFile, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
-import { Role } from '@prisma/client';
-import { RolesGuard } from '../auth/guards/roles.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { RequirePermissions } from '../permissions/permissions.decorator';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { KitchenAccess } from '../auth/decorators/kitchen-access.decorator';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import {
   Controller,
@@ -43,9 +40,9 @@ export class OrdersController {
   }
 
   // Reporte contable .xlsx (?from=AAAA-MM-DD&to=AAAA-MM-DD, hora de Colombia; por defecto el mes en curso).
-  // Datos financieros: solo OWNER o SUPERADMIN (la cocina queda fuera). Antes de ':id' para no confundirse.
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.OWNER, Role.SUPERADMIN)
+  // Datos financieros: exige reports.view (la cocina queda fuera). Antes de ':id' para no confundirse.
+  @UseGuards(JwtAuthGuard)
+  @RequirePermissions('reports.view')
   @Get('export/excel')
   async exportExcel(
     @CurrentUser() user: AuthenticatedUser,
@@ -64,9 +61,9 @@ export class OrdersController {
   }
 
   // A partir de aquí todo exige sesión y queda limitado al restaurante del usuario.
-  // KITCHEN: solo ver pedidos y cambiar su estado (no editar datos ni borrar).
-  @KitchenAccess()
+  // Cada ruta exige su permiso de perfil; un usuario con sede asignada solo ve y opera su sede.
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.view')
   @Get()
   async findAll(
     @CurrentUser() user: AuthenticatedUser,
@@ -74,14 +71,15 @@ export class OrdersController {
     // Por defecto la jornada activa sin archivados; ?scope=all trae el historial completo
     @Query('scope') scope?: string,
   ) {
-    // KITCHEN recibe los pedidos sin importes (total, precios, subtotales)
-    return orderViewFor(user.role, await this.ordersService.findAll(user, restaurantId, scope));
+    // Sin permiso para ver importes (p. ej. cocina) los pedidos salen sin total, precios ni subtotales
+    return orderViewFor(user, await this.ordersService.findAll(user, restaurantId, scope));
   }
 
-  // Métricas de ventas del dashboard (?days=7|30|90). Solo el panel del dueño: la cocina no ve importes.
+  // Métricas de ventas del dashboard (?days=7|30|90). Exige reports.view: la cocina no ve importes.
   // Antes de ':id' para no confundirse.
   @UseGuards(JwtAuthGuard, FeatureGuard)
   @RequiresFeature('analytics')
+  @RequirePermissions('reports.view')
   @Get('metrics')
   salesMetrics(
     @CurrentUser() user: AuthenticatedUser,
@@ -92,25 +90,26 @@ export class OrdersController {
   }
 
     // Botones rápidos de domicilio del Kanban (montos sugeridos y sedes). Antes de ':id' para no confundirse.
-  @KitchenAccess()
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.view')
   @Get('delivery-fee-options')
   deliveryFeeOptions(@CurrentUser() user: AuthenticatedUser, @Query('restaurantId') restaurantId?: string) {
     return this.ordersService.deliveryFeeOptions(user, restaurantId);
   }
 
   // Comanda / ticket para la impresora térmica (la cocina, sin importes)
-  @KitchenAccess()
   @UseGuards(JwtAuthGuard, FeatureGuard)
   @RequiresFeature('pdfTickets', 'order')
+  @RequirePermissions('orders.view')
   @Get(':id/receipt')
   receipt(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.ordersService.receipt(id, user);
   }
 
-  // Comprobante PDF (soporte interno, no es factura electrónica). Solo el panel del dueño.
+  // Comprobante PDF (soporte interno, no es factura electrónica). Los importes se ocultan a quien no pueda verlos.
   @UseGuards(JwtAuthGuard, FeatureGuard)
   @RequiresFeature('pdfTickets', 'order')
+  @RequirePermissions('orders.view')
   @Get(':id/receipt/pdf')
   async receiptPdf(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
     const { buffer, filename } = await this.ordersService.receiptPdf(id, user);
@@ -122,14 +121,15 @@ export class OrdersController {
     return new StreamableFile(buffer);
   }
 
-  @KitchenAccess()
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.view')
   @Get(':id')
   async findOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return orderViewFor(user.role, await this.ordersService.findOne(id, user));
+    return orderViewFor(user, await this.ordersService.findOne(id, user));
   }
 
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.manage')
   @Patch(':id')
   update(
     @CurrentUser() user: AuthenticatedUser,
@@ -139,8 +139,8 @@ export class OrdersController {
     return this.ordersService.update(id, updateOrderDto, user);
   }
 
-  @KitchenAccess()
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.manage')
   @Patch(':id/status')
   async updateStatus(
     @CurrentUser() user: AuthenticatedUser,
@@ -148,38 +148,38 @@ export class OrdersController {
     @Body('status') status: string,
     @Body('estimatedMinutes') estimatedMinutes?: number,
   ) {
-    return orderViewFor(user.role, await this.ordersService.updateOrderStatus(id, status, user, estimatedMinutes));
+    return orderViewFor(user, await this.ordersService.updateOrderStatus(id, status, user, estimatedMinutes));
   }
 
   // Despacho a domicilio desde el KDS: asigna repartidor y avisa por WhatsApp al cliente y al repartidor
-  @KitchenAccess()
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.manage')
   @Post(':id/dispatch')
   @HttpCode(HttpStatus.OK)
   async dispatch(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: DispatchOrderDto) {
-    return orderViewFor(user.role, await this.ordersService.dispatch(id, dto, user));
+    return orderViewFor(user, await this.ordersService.dispatch(id, dto, user));
   }
 
   // Domicilio definido en el Kanban (botón rápido): recalcula el total, avisa al cliente por WhatsApp y
-  // deja el pedido en su estado (Pendientes sigue en Pendientes). Dueño y cocina (roles operativos).
-  @KitchenAccess()
+  // deja el pedido en su estado (Pendientes sigue en Pendientes). Exige orders.manage.
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.manage')
   @Patch(':id/delivery-fee')
   async setDeliveryFee(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: SetDeliveryFeeDto) {
-    return orderViewFor(user.role, await this.ordersService.setDeliveryFee(id, dto, user));
+    return orderViewFor(user, await this.ordersService.setDeliveryFee(id, dto, user));
   }
 
   // "Entregado / Archivar": saca del Kanban un pedido despachado o cancelado (no lo borra)
-  @KitchenAccess()
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.manage')
   @Patch(':id/archive')
   async archive(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return orderViewFor(user.role, await this.ordersService.archive(id, user));
+    return orderViewFor(user, await this.ordersService.archive(id, user));
   }
 
-  // Pago validado por el local (comprobante de Nequi, transferencia...): solo OWNER o SUPERADMIN
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.OWNER, Role.SUPERADMIN)
+  // Pago validado por el local (comprobante de Nequi, transferencia...): exige orders.manage
+  @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.manage')
   @Post(':id/confirm-payment')
   @HttpCode(HttpStatus.OK)
   confirmPayment(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
@@ -187,6 +187,7 @@ export class OrdersController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('orders.manage', 'orders.cancel')
   @Delete(':id')
   remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.ordersService.remove(id, user);

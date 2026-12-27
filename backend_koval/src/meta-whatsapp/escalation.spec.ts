@@ -160,10 +160,10 @@ describe('Protocolo anti-tóxico y reglas reactivas', () => {
         expect.objectContaining({ role: 'system', message: attentionMarker(TOXIC_ESCALATION_REASON) }),
       ]);
       expect(saved().some((m: any) => m.message.includes('PAUSE_AND_ALERT'))).toBe(false);
-      // WebSocket al panel del restaurante (no a la cocina)
+      // WebSocket a la sala de chats (solo chats.view; no a la cocina)
       expect(emitted).toEqual([
         {
-          room: 'restaurant_rest-1',
+          room: 'restaurant_rest-1_chats',
           event: 'chat_attention_required',
           payload: expect.objectContaining({ restaurantId: 'rest-1', customerPhone: '573009876543', reason: TOXIC_ESCALATION_REASON }),
         },

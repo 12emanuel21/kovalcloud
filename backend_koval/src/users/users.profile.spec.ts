@@ -14,7 +14,7 @@ describe('perfil del sistema en altas', () => {
       restaurant: { findUnique: jest.fn().mockResolvedValue({ id: 'r-a' }) },
     };
     const service = new UsersService(prisma, { disconnectUser: jest.fn() } as any, new TwoFactorAuthService(new JwtService({})), {} as any);
-    await service.createEmployee({ id: 'o', role: Role.OWNER, restaurantId: 'r-a' } as any, { name: 'Coc', email: 'c@x.co', password: 'secreta123' } as any);
+    await service.createEmployee({ id: 'o', role: Role.OWNER, restaurantId: 'r-a', permissions: ['team.manage'] } as any, { name: 'Coc', email: 'c@x.co', password: 'secreta123' } as any);
     const { data } = prisma.user.create.mock.calls[0][0];
     expect(data).toMatchObject({ role: Role.KITCHEN, roleProfileId: idOf('cocina'), restaurantId: 'r-a' });
   });

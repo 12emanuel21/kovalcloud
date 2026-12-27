@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../permissions/permissions.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
@@ -11,6 +12,7 @@ export class CategoriesController {
   constructor(private readonly categoriesService: CategoriesService) { }
 
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('menu.edit')
   @Post()
   create(@CurrentUser() user: AuthenticatedUser, @Body() createCategoryDto: CreateCategoryDto) {
     return this.categoriesService.create(createCategoryDto, user);
@@ -28,6 +30,7 @@ export class CategoriesController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('menu.edit')
   @Patch(':id')
   update(
     @CurrentUser() user: AuthenticatedUser,
@@ -38,6 +41,7 @@ export class CategoriesController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('menu.edit')
   @Delete(':id')
   remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.categoriesService.remove(id, user);

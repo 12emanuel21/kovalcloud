@@ -18,7 +18,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { LoginThrottlerGuard } from './guards/login-throttler.guard';
 import { Roles } from './decorators/roles.decorator';
-import { KitchenAccess } from './decorators/kitchen-access.decorator';
+import { SessionAccess } from './decorators/session-access.decorator';
 import { AuthenticatedUser } from './strategies/jwt.strategy';
 import { TwoFactorThrottlerGuard } from './guards/two-factor-throttler.guard';
 
@@ -45,7 +45,7 @@ export class AuthController {
     return this.authService.login(loginDto);
   }
 
-  @KitchenAccess()
+  @SessionAccess()
   @UseGuards(JwtAuthGuard)
   @Get('profile')
   getProfile(@Request() req: AuthenticatedRequest) {
@@ -55,7 +55,7 @@ export class AuthController {
   }
 
   // Paso 1: secreto pendiente + QR (rechazado si el 2FA ya está activo)
-  @KitchenAccess()
+  @SessionAccess()
   @UseGuards(JwtAuthGuard)
   @Post('2fa/generate')
   async register2FA(@Request() req: AuthenticatedRequest) {
@@ -63,7 +63,7 @@ export class AuthController {
   }
 
   // Paso 2: confirma el código de la app y activa el 2FA
-  @KitchenAccess()
+  @SessionAccess()
   @UseGuards(JwtAuthGuard, TwoFactorThrottlerGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
@@ -73,6 +73,7 @@ export class AuthController {
   }
 
   // Sudo Mode: código válido -> sudoToken de 30 min (header x-sudo-token en rutas sensibles)
+  @SessionAccess()
   @UseGuards(JwtAuthGuard, TwoFactorThrottlerGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)

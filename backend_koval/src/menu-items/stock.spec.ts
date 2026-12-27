@@ -6,7 +6,7 @@ import { OrdersService } from '../orders/orders.service';
 import { MenuItemsService } from './menu-items.service';
 import { MenuItemsController } from './menu-items.controller';
 import { UpdateStockDto } from './dto/update-stock.dto';
-import { KITCHEN_ACCESS_KEY } from '../auth/decorators/kitchen-access.decorator';
+import { PERMISSIONS_KEY } from '../permissions/permissions.decorator';
 import { isLowStock, isSoldOutToday, releaseStock, reserveStock, stockAlertsOf } from './stock';
 import { publicStockView } from './stock-view';
 
@@ -233,7 +233,7 @@ describe('Stock diario por unidades', () => {
         customerPhone: '300 111 2233',
         items: items.map(([menuItemId, quantity]) => ({ menuItemId, quantity })),
       }) as any;
-    const owner = { role: Role.OWNER, restaurantId: 'rest-1' };
+    const owner = { role: Role.OWNER, restaurantId: 'rest-1', permissions: ['orders.cancel', 'orders.manage'] };
 
     it('crear: descuenta en la transacción, marca las líneas y avisa al panel si quedan pocas', async () => {
       const { service, db, created, gateway } = build();
@@ -352,8 +352,8 @@ describe('Stock diario por unidades', () => {
       expect(errors({ delta: 5000 })).toEqual(['delta']);
     });
 
-    it('la cocina puede usar el ajuste rápido', () => {
-      expect(Reflect.getMetadata(KITCHEN_ACCESS_KEY, MenuItemsController.prototype.updateStock)).toBe(true);
+    it('el ajuste rápido de stock exige inventory.manage (cocina lo tiene)', () => {
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, MenuItemsController.prototype.updateStock)).toEqual(['inventory.manage']);
     });
   });
 });

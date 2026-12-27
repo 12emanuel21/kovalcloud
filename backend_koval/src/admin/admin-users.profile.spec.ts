@@ -87,10 +87,10 @@ describe('AdminUsersService.update con perfiles: sockets y respuesta', () => {
     expect(gateway.disconnectUser).toHaveBeenCalledTimes(1);
   });
 
-  it('mismo baseRole: no desconecta ni mueve sede', async () => {
+  it('mismo baseRole, otro perfil: desconecta para recargar permisos y salas; no mueve sede', async () => {
     prisma.roleProfile.findUnique.mockResolvedValue({ id: CUSTOM, baseRole: 'KITCHEN' });
     await service.update('sa-1', 't', { roleProfileId: CUSTOM } as any, sudo);
-    expect(gateway.disconnectUser).not.toHaveBeenCalled();
+    expect(gateway.disconnectUser).toHaveBeenCalledTimes(1);
     expect(gateway.moveUserToBranch).not.toHaveBeenCalled();
   });
 

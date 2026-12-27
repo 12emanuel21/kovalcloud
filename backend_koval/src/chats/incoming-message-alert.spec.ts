@@ -43,7 +43,7 @@ describe('Aviso de mensaje entrante · datos', () => {
 });
 
 describe('OrdersGateway · whatsapp:incoming_message', () => {
-  it('solo a la sala del restaurante: ni la cocina ni otros restaurantes', () => {
+  it('solo a la sala de chats del restaurante (chats.view): ni la cocina ni otros restaurantes', () => {
     const emit = jest.fn();
     const to = jest.fn().mockReturnValue({ emit });
     const gateway = new OrdersGateway({} as any, {} as any);
@@ -51,7 +51,7 @@ describe('OrdersGateway · whatsapp:incoming_message', () => {
     const alert = buildIncomingMessageAlert({ restaurantId: 'r1', phone: CUSTOMER, text: 'hola', requiresHumanAttention: false });
     gateway.emitIncomingMessage(alert);
     expect(to).toHaveBeenCalledTimes(1);
-    expect(to).toHaveBeenCalledWith('restaurant_r1');
+    expect(to).toHaveBeenCalledWith('restaurant_r1_chats');
     expect(emit).toHaveBeenCalledWith(INCOMING_MESSAGE_EVENT, alert);
   });
 });

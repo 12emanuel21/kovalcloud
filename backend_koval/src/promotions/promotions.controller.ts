@@ -1,19 +1,17 @@
+import { RequirePermissions } from '../permissions/permissions.decorator';
 import { FeatureGuard, RequiresFeature } from '../plans/feature.guard';
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantGuard } from '../auth/guards/tenant.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { TenantParam } from '../auth/decorators/tenant-param.decorator';
 import { PromotionsService } from './promotions.service';
 import { CreatePromotionDto, UpdatePromotionDto } from './dto/promotion.dto';
 
 /** Promociones "gancho" del bot (Ajustes > Promociones): OWNER o SUPERADMIN del local */
 @Controller('restaurants/:id/promotions')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard, FeatureGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, FeatureGuard)
 @RequiresFeature('promotions')
-@Roles(Role.OWNER, Role.SUPERADMIN)
+@RequirePermissions('settings.edit')
 @TenantParam('id')
 export class PromotionsController {
   constructor(private readonly promotions: PromotionsService) {}

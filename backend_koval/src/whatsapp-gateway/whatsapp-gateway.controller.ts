@@ -1,3 +1,4 @@
+import { RequirePermissions } from '../permissions/permissions.decorator';
 import {
   BadGatewayException,
   BadRequestException,
@@ -13,9 +14,7 @@ import {
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { SudoGuard } from '../auth/guards/sudo.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { internalApiHeaders } from '../config/secrets';
@@ -27,11 +26,12 @@ import { syncWhatsAppBotNumber } from '../restaurants/whatsapp-bot-number';
  * El navegador nunca habla con Baileys ni conoce INTERNAL_API_KEY.
  *
  * Cada restaurante tiene su propia sesión de WhatsApp Web (multi-tenant).
- * El OWNER controla la de su restaurante (QR, conectar, cerrar sesión, enviar);
+ * Quien tenga whatsapp.manage controla la de su restaurante (QR, conectar, cerrar sesión, enviar);
  * el SUPERADMIN puede operar la de cualquiera indicando ?restaurantId=.
  */
 @Controller('whatsapp-gateway')
 @UseGuards(JwtAuthGuard)
+@RequirePermissions('whatsapp.manage')
 export class WhatsappGatewayController {
   private readonly logger = new Logger(WhatsappGatewayController.name);
 
@@ -84,24 +84,17 @@ export class WhatsappGatewayController {
 
   @Get('status')
   async status(@CurrentUser() user: AuthenticatedUser, @Query('restaurantId') restaurantId?: string) {
-    const data = await this.callBaileys(this.resolveRestaurantId(user, restaurantId), '/status', 'GET');
-    // El QR permite vincular la sesión: solo lo ven el dueño y el SUPERADMIN
-    if (user.role !== Role.SUPERADMIN && user.role !== Role.OWNER) {
-      return { ...data, qr: null };
-    }
-    return data;
+    // El QR permite vincular la sesión: toda la clase exige whatsapp.manage
+    return this.callBaileys(this.resolveRestaurantId(user, restaurantId), '/status', 'GET');
   }
 
-  @UseGuards(RolesGuard)
-  @Roles(Role.SUPERADMIN, Role.OWNER)
   @Post('connect')
   connect(@CurrentUser() user: AuthenticatedUser, @Query('restaurantId') restaurantId?: string) {
     return this.callBaileys(this.resolveRestaurantId(user, restaurantId), '/connect', 'POST');
   }
 
   // Cerrar la sesión deja al local sin bot de WhatsApp: exige Sudo Mode
-  @UseGuards(RolesGuard, SudoGuard)
-  @Roles(Role.SUPERADMIN, Role.OWNER)
+  @UseGuards(SudoGuard)
   @Post('logout')
   async logout(@CurrentUser() user: AuthenticatedUser, @Query('restaurantId') restaurantId?: string) {
     const id = this.resolveRestaurantId(user, restaurantId);
@@ -111,8 +104,6 @@ export class WhatsappGatewayController {
     return data;
   }
 
-  @UseGuards(RolesGuard)
-  @Roles(Role.SUPERADMIN, Role.OWNER)
   @Post('send')
   send(
     @CurrentUser() user: AuthenticatedUser,

@@ -1,3 +1,5 @@
+import { RequirePermissions } from '../permissions/permissions.decorator';
+import { assertMetaCredentialsAccess } from './meta-credentials-access';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantGuard } from '../auth/guards/tenant.guard';
@@ -53,6 +55,7 @@ export class RestaurantsController {
   }
 
   @UseGuards(JwtAuthGuard, TenantGuard)
+  @RequirePermissions('settings.edit')
   @TenantParam('id')
   @Get(':id')
   findOne(@Param('id') id: string) {
@@ -60,15 +63,16 @@ export class RestaurantsController {
   }
 
   @UseGuards(JwtAuthGuard, TenantGuard)
+  @RequirePermissions('whatsapp.manage')
   @TenantParam('id')
   @Get(':id/whatsapp-config')
   findWhatsappConfig(@Param('id') id: string) {
     return this.restaurantsService.findWhatsappConfig(id);
   }
 
-  // Perfil del local: OWNER del local o SUPERADMIN. Cambiar las llaves de Wompi exige Sudo Mode (lo decide el servicio)
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-  @Roles(Role.OWNER, Role.SUPERADMIN)
+  // Perfil del local: settings.edit. Cambiar las llaves de Wompi exige Sudo Mode (lo decide el servicio)
+  @UseGuards(JwtAuthGuard, TenantGuard)
+  @RequirePermissions('settings.edit')
   @TenantParam('id')
   @Patch(':id/config')
   updateConfig(
@@ -80,18 +84,18 @@ export class RestaurantsController {
     return this.restaurantsService.updateConfig(id, dto, { user, sudoToken });
   }
 
-  // Configuración de Wompi (secretos enmascarados): solo el OWNER del local o el SUPERADMIN
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-  @Roles(Role.OWNER, Role.SUPERADMIN)
+  // Configuración de Wompi (secretos enmascarados): settings.edit
+  @UseGuards(JwtAuthGuard, TenantGuard)
+  @RequirePermissions('settings.edit')
   @TenantParam('id')
   @Get(':id/payments-config')
   findPaymentsConfig(@Param('id') id: string) {
     return this.restaurantsService.findPaymentsConfig(id);
   }
 
-  // Prórroga de horario (botones rápidos del Kanban): solo el OWNER del local o el SUPERADMIN
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-  @Roles(Role.OWNER, Role.SUPERADMIN)
+  // Prórroga de horario (botones rápidos del Kanban): settings.edit
+  @UseGuards(JwtAuthGuard, TenantGuard)
+  @RequirePermissions('settings.edit')
   @TenantParam('id')
   @Post(':id/extend-hours')
   @HttpCode(HttpStatus.OK)
@@ -99,9 +103,9 @@ export class RestaurantsController {
     return this.restaurantsService.extendHours(id, dto.minutes);
   }
 
-  // Identidad del local: OWNER del local o SUPERADMIN. Cambiar las credenciales de Meta exige Sudo Mode (lo decide el servicio)
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-  @Roles(Role.OWNER, Role.SUPERADMIN)
+  // Identidad del local: settings.edit (las credenciales de Meta exigen además whatsapp.manage). Cambiar las credenciales de Meta exige Sudo Mode (lo decide el servicio)
+  @UseGuards(JwtAuthGuard, TenantGuard)
+  @RequirePermissions('settings.edit')
   @TenantParam('id')
   @Patch(':id')
   update(
@@ -110,12 +114,13 @@ export class RestaurantsController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers(SUDO_HEADER) sudoToken?: string,
   ) {
+    assertMetaCredentialsAccess(user, updateRestaurantDto);
     return this.restaurantsService.update(id, updateRestaurantDto, { user, sudoToken });
   }
 
   // Portada del hero: multer corta en 5 MB (413); el tipo real se valida en el servicio
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-  @Roles(Role.OWNER, Role.SUPERADMIN)
+  @UseGuards(JwtAuthGuard, TenantGuard)
+  @RequirePermissions('settings.edit')
   @TenantParam('id')
   @Post(':id/banner')
   @UseInterceptors(FileInterceptor('image', { limits: { fileSize: MAX_MENU_IMAGE_BYTES, files: 1 } }))
@@ -136,10 +141,10 @@ export class RestaurantsController {
    * Importación de menú, según el archivo recibido en `file`:
    * - PDF: digitalización con IA (comportamiento original del modal de importación).
    * - XLSX / XLS / CSV: carga masiva por columnas, todo o nada (ver importMenuFromSpreadsheet).
-   * Solo el OWNER del local o el SUPERADMIN.
+   * Exige menu.edit.
    */
-  @UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-  @Roles(Role.OWNER, Role.SUPERADMIN)
+  @UseGuards(JwtAuthGuard, TenantGuard)
+  @RequirePermissions('menu.edit')
   @TenantParam('id')
   @Post(':id/menu/import')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMPORT_FILE_BYTES } }))

@@ -9,14 +9,13 @@ import { Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrdersGateway } from '../orders/orders.gateway';
-import { resolveTenantFilter, type TenantUser } from '../auth/tenant-access';
+import { resolveTenantFilter } from '../auth/tenant-access';
 import { TwoFactorAuthService } from '../auth/two-factor-auth.service';
 import { AuthService } from '../auth/auth.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { defaultProfileIdForRole } from '../permissions/system-profiles';
 import { assertBranchOf } from '../branches/branch-ownership';
-
-type Manager = TenantUser & { id: string; isTwoFactorEnabled?: boolean };
+import { assertCanManageTarget, assertTeamManager, teamTargetSelect, type TeamManager as Manager } from './team-access';
 
 /** Campos que se devuelven de un empleado (nunca la contraseña ni el secreto 2FA) */
 const employeeSelect = {
@@ -31,8 +30,9 @@ const employeeSelect = {
 } as const;
 
 /**
- * Gestión del equipo de un restaurante (cuentas KITCHEN).
- * - OWNER: solo empleados KITCHEN de su propio restaurante; nunca otros OWNER.
+ * Gestión del equipo de un restaurante (cuentas KITCHEN), para quien tenga team.manage.
+ * - Gestor de restaurante: solo empleados KITCHEN de su propio restaurante (y de su sede, si la tiene);
+ *   nunca OWNER, a sí mismo ni cuentas con más permisos que él (ver team-access.ts).
  * - SUPERADMIN: cualquier restaurante; nunca otro SUPERADMIN.
  */
 @Injectable()
@@ -44,24 +44,18 @@ export class UsersService {
     private readonly authService: AuthService,
   ) {}
 
-  private assertManager(user: Manager) {
-    if (user.role !== Role.OWNER && user.role !== Role.SUPERADMIN) {
-      throw new ForbiddenException('No tienes permisos para gestionar el equipo');
-    }
-  }
-
   async listEmployees(user: Manager, requestedRestaurantId?: string) {
-    this.assertManager(user);
+    assertTeamManager(user);
     const restaurantId = resolveTenantFilter(user, requestedRestaurantId);
     return this.prisma.user.findMany({
-      where: { role: Role.KITCHEN, ...(restaurantId ? { restaurantId } : {}) },
+      where: { role: Role.KITCHEN, ...(restaurantId ? { restaurantId } : {}), ...(user.branchId ? { branchId: user.branchId } : {}) },
       select: employeeSelect,
       orderBy: { createdAt: 'asc' },
     });
   }
 
   async createEmployee(user: Manager, dto: CreateEmployeeDto) {
-    this.assertManager(user);
+    assertTeamManager(user);
     const restaurantId = resolveTenantFilter(user, dto.restaurantId);
     if (!restaurantId) {
       throw new BadRequestException('Indica el restaurantId del empleado');
@@ -73,7 +67,9 @@ export class UsersService {
     const email = dto.email.toLowerCase().trim();
     const existing = await this.prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (existing) throw new ConflictException('El correo electrónico ya se encuentra registrado');
-    await assertBranchOf(this.prisma, restaurantId, dto.branchId);
+    // Con sede asignada, el gestor solo crea cuentas de su sede (el cuerpo no decide)
+    const branchId = user.branchId ?? dto.branchId;
+    await assertBranchOf(this.prisma, restaurantId, branchId);
 
     return this.prisma.user.create({
       data: {
@@ -83,7 +79,7 @@ export class UsersService {
         role: Role.KITCHEN,
         roleProfileId: defaultProfileIdForRole(Role.KITCHEN),
         restaurantId,
-        ...(dto.branchId ? { branchId: dto.branchId } : {}),
+        ...(branchId ? { branchId } : {}),
       },
       select: employeeSelect,
     });
@@ -94,17 +90,12 @@ export class UsersService {
    * Los KDS abiertos de esa cuenta pasan a la sala de la nueva sede en el acto.
    */
   async updateBranch(user: Manager, targetId: string, branchId: string | null) {
-    this.assertManager(user);
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetId },
-      select: { id: true, role: true, restaurantId: true },
-    });
-    if (!target || target.role !== Role.KITCHEN || !target.restaurantId) {
-      throw new NotFoundException('Empleado no encontrado');
-    }
-    if (user.role === Role.OWNER && target.restaurantId !== user.restaurantId) {
-      throw new NotFoundException('Empleado no encontrado');
-    }
+    assertTeamManager(user);
+    // Un gestor con sede no reasigna sedes (podría sacarse a sí mismo o a otro de su aislamiento)
+    if (user.branchId) throw new ForbiddenException('Tu cuenta está limitada a una sede: no puedes reasignar sedes');
+    const target = await this.prisma.user.findUnique({ where: { id: targetId }, select: teamTargetSelect });
+    if (!target || target.role !== Role.KITCHEN) throw new NotFoundException('Empleado no encontrado');
+    assertCanManageTarget(user, target);
     await assertBranchOf(this.prisma, target.restaurantId, branchId);
 
     const updated = await this.prisma.user.update({
@@ -117,30 +108,16 @@ export class UsersService {
   }
 
   async updateStatus(user: Manager, targetId: string, isActive: boolean) {
-    this.assertManager(user);
+    assertTeamManager(user);
     if (targetId === user.id) {
       throw new ForbiddenException('No puedes cambiar el acceso de tu propia cuenta');
     }
-
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetId },
-      select: { id: true, role: true, restaurantId: true },
-    });
-
-    if (user.role === Role.OWNER) {
-      // Usuarios de otro restaurante: 404 para no revelar que existen
-      if (!target || target.restaurantId !== user.restaurantId) {
-        throw new NotFoundException('Empleado no encontrado');
-      }
-      if (target.role !== Role.KITCHEN) {
-        throw new ForbiddenException('Solo puedes gestionar cuentas del personal de cocina');
-      }
-    } else {
-      if (!target) throw new NotFoundException('Usuario no encontrado');
-      if (target.role === Role.SUPERADMIN) {
-        throw new ForbiddenException('No se puede modificar el acceso de un SUPERADMIN');
-      }
+    const target = await this.prisma.user.findUnique({ where: { id: targetId }, select: teamTargetSelect });
+    if (user.role === Role.SUPERADMIN && target?.role === Role.SUPERADMIN) {
+      throw new ForbiddenException('No se puede modificar el acceso de un SUPERADMIN');
     }
+    if (user.role === Role.SUPERADMIN && !target) throw new NotFoundException('Usuario no encontrado');
+    assertCanManageTarget(user, target);
 
     const updated = await this.prisma.user.update({
       where: { id: targetId },
@@ -156,27 +133,21 @@ export class UsersService {
   }
 
   /**
-   * Nueva contraseña para una cuenta KITCHEN. OWNER: solo de su restaurante (otro -> 404);
-   * SUPERADMIN: de cualquiera. Con 2FA activo en la cuenta del gestor exige Sudo Mode.
+   * Nueva contraseña para una cuenta KITCHEN. Gestor de restaurante: solo de su restaurante (otro -> 404)
+   * y sin escalada (ver team-access.ts); SUPERADMIN: de cualquiera. Con 2FA activo en la cuenta del gestor exige Sudo Mode.
    * Cierra las sesiones abiertas del empleado (JWT anteriores y WebSockets del KDS).
    */
   async resetEmployeePassword(user: Manager, targetId: string, password: string, sudoToken?: string | string[]) {
-    this.assertManager(user);
+    assertTeamManager(user);
     if (user.isTwoFactorEnabled) {
       await this.twoFactorAuth.assertSudo({ user: { id: user.id, isTwoFactorEnabled: true }, sudoToken });
     }
 
-    const target = await this.prisma.user.findUnique({
-      where: { id: targetId },
-      select: { id: true, role: true, restaurantId: true },
-    });
-    // Usuarios de otro restaurante: 404 para no revelar que existen
-    if (!target || (user.role === Role.OWNER && target.restaurantId !== user.restaurantId)) {
-      throw new NotFoundException('Empleado no encontrado');
-    }
-    if (target.role !== Role.KITCHEN) {
+    const target = await this.prisma.user.findUnique({ where: { id: targetId }, select: teamTargetSelect });
+    if (target && user.role === Role.SUPERADMIN && target.role !== Role.KITCHEN) {
       throw new ForbiddenException('Solo puedes cambiar la contraseña del personal de cocina');
     }
+    assertCanManageTarget(user, target);
 
     const updated = await this.prisma.user.update({
       where: { id: targetId },

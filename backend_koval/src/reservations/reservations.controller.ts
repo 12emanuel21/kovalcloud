@@ -1,10 +1,8 @@
+import { RequirePermissions } from '../permissions/permissions.decorator';
 import { FeatureGuard, RequiresFeature } from '../plans/feature.guard';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantGuard } from '../auth/guards/tenant.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { TenantParam } from '../auth/decorators/tenant-param.decorator';
 import { ReservationsService } from './reservations.service';
 import { PublicReservationsService } from './public-reservations.service';
@@ -12,11 +10,11 @@ import { CreatePublicReservationDto } from './dto/public-reservation.dto';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { ConfirmReservationDto, CreateTableDto, RejectReservationDto, UpdateTableDto } from './dto/reservations.dto';
 
-/** Mesas del local con sus sillas (Ajustes > Mesas y reservas): OWNER o SUPERADMIN del local */
+/** Mesas del local con sus sillas (Ajustes > Mesas y reservas): exige el permiso reservations.manage */
 @Controller('restaurants/:id/tables')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard, FeatureGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, FeatureGuard)
 @RequiresFeature('reservations')
-@Roles(Role.OWNER, Role.SUPERADMIN)
+@RequirePermissions('reservations.manage')
 @TenantParam('id')
 export class TablesController {
   constructor(private readonly reservations: ReservationsService) {}
@@ -44,9 +42,9 @@ export class TablesController {
 
 /** Reservas del local: lista y confirmar / rechazar (con aviso al cliente por WhatsApp) */
 @Controller('restaurants/:id/reservations')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard, FeatureGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, FeatureGuard)
 @RequiresFeature('reservations')
-@Roles(Role.OWNER, Role.SUPERADMIN)
+@RequirePermissions('reservations.manage')
 @TenantParam('id')
 export class ReservationsController {
   constructor(private readonly reservations: ReservationsService) {}

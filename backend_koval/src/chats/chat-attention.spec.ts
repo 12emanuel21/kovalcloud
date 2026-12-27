@@ -82,11 +82,11 @@ describe('Inbox · atención requerida (IA pausada por escalamiento)', () => {
     });
   });
 
-  it('el gateway envía la alerta solo a la sala del restaurante (no a la cocina)', () => {
+  it('el gateway envía la alerta solo a la sala de chats (no a la cocina)', () => {
     const emitted: Array<{ room: string; event: string }> = [];
     const gateway = new OrdersGateway({} as any, {} as any);
     gateway.server = { to: (room: string) => ({ emit: (event: string) => emitted.push({ room, event }) }) } as any;
     gateway.emitChatAttention('rest-1', { customerPhone: '573001', reason: REASON });
-    expect(emitted).toEqual([{ room: 'restaurant_rest-1', event: 'chat_attention_required' }]);
+    expect(emitted).toEqual([{ room: 'restaurant_rest-1_chats', event: 'chat_attention_required' }]);
   });
 });

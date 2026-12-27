@@ -1,5 +1,5 @@
+import { RequirePermissions } from '../permissions/permissions.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { KitchenAccess } from '../auth/decorators/kitchen-access.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { UseGuards, Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
@@ -14,6 +14,7 @@ export class MenuItemsController {
   constructor(private readonly menuItemsService: MenuItemsService) { }
 
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('menu.edit')
   @Post()
   create(@CurrentUser() user: AuthenticatedUser, @Body() createMenuItemDto: CreateMenuItemDto) {
     return this.menuItemsService.create(createMenuItemDto, user);
@@ -36,8 +37,8 @@ export class MenuItemsController {
   }
 
   // La cocina puede marcar platos agotados; el servicio limita a los de su restaurante
-  @KitchenAccess()
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('menu.view')
   @Patch(':id/toggle-availability')
   toggleAvailability(
     @CurrentUser() user: AuthenticatedUser,
@@ -48,14 +49,15 @@ export class MenuItemsController {
   }
 
   // Stock del día en un toque (dueño o cocina): cantidad, +1/-1, aviso de pocas unidades
-  @KitchenAccess()
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('inventory.manage')
   @Patch(':id/stock')
   updateStock(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() dto: UpdateStockDto) {
     return this.menuItemsService.updateStock(id, dto, user);
   }
 
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('menu.edit')
   @Patch(':id')
   update(
     @CurrentUser() user: AuthenticatedUser,
@@ -66,6 +68,7 @@ export class MenuItemsController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @RequirePermissions('menu.edit')
   @Delete(':id')
   remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.menuItemsService.remove(id, user);

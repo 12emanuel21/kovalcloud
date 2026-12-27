@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { OrdersGateway } from '../orders/orders.gateway';
 import { TwoFactorAuthService, type SudoCredentials } from '../auth/two-factor-auth.service';
 import { groupedCatalog } from '../permissions/permissions.catalog';
 import { ADMIN_PROFILE_SLUG } from '../permissions/system-profiles';
@@ -31,6 +32,7 @@ export class AdminRolesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly twoFactorAuth: TwoFactorAuthService,
+    private readonly ordersGateway: OrdersGateway,
   ) {}
 
   async list() {
@@ -42,10 +44,13 @@ export class AdminRolesService {
   }
 
   async create(dto: CreateRoleProfileDto, sudo: SudoCredentials) {
-    // Temporal (hasta conectar PermissionsGuard a los controladores): los endpoints actuales se
-    // autorizan por rol y un perfil con base OWNER tendría acceso de dueño completo
+    // Se MANTIENE el bloqueo de baseRole OWNER aunque todos los endpoints de restaurante ya se
+    // autorizan por permisos: "el dueño" sigue identificándose por role === OWNER en el alta/edición
+    // del dueño del restaurante (admin.service: owner = usuario OWNER del local) y en el listado de
+    // restaurantes, que asumen UN dueño por local. Un perfil personalizado con base OWNER crearía
+    // varios "dueños" ambiguos. Revisar cuando esas rutas pasen a identificar al dueño por perfil.
     if (dto.baseRole === 'OWNER') {
-      throw new BadRequestException('Por ahora los perfiles personalizados solo pueden usar el rol base Cocina (KITCHEN)');
+      throw new BadRequestException('Los perfiles personalizados solo pueden usar el rol base Cocina (KITCHEN)');
     }
     await this.assertSudo(sudo);
     const slug = dto.slug ?? slugify(dto.name);
@@ -90,7 +95,11 @@ export class AdminRolesService {
     };
     if (!Object.keys(data).length) throw new BadRequestException('Indica al menos un campo para actualizar');
     try {
-      return await this.prisma.roleProfile.update({ where: { id }, data, select: profileSelect });
+      const updated = await this.prisma.roleProfile.update({ where: { id }, data, select: profileSelect });
+      // Permisos / pantalla de inicio nuevos: los sockets abiertos de sus usuarios se cierran para que
+      // reconecten con las salas que les corresponden (la API ya lee el perfil de la BD en cada request)
+      if (permissions !== undefined || dto.homePath !== undefined) await this.disconnectProfileUsers(id);
+      return updated;
     } catch (error) {
       if (isCode(error, 'P2002')) throw new ConflictException(DUPLICATE);
       throw error;
@@ -111,6 +120,11 @@ export class AdminRolesService {
       throw error;
     }
     return { ok: true };
+  }
+
+  private async disconnectProfileUsers(profileId: string) {
+    const users = await this.prisma.user.findMany({ where: { roleProfileId: profileId }, select: { id: true } });
+    for (const { id } of users) this.ordersGateway.disconnectUser(id, 'Tus permisos cambiaron: inicia sesión de nuevo');
   }
 
   private assignedMessage(n: number) {

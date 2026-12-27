@@ -1,9 +1,7 @@
+import { RequirePermissions } from '../permissions/permissions.decorator';
 import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantGuard } from '../auth/guards/tenant.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
 import { TenantParam } from '../auth/decorators/tenant-param.decorator';
 import { SupportService } from './support.service';
 import { CreateTicketDto } from './dto/create-ticket.dto';
@@ -14,8 +12,8 @@ import { UpdateTicketDto } from './dto/update-ticket.dto';
  * o el SUPERADMIN (incluido el Modo Dios); KITCHEN queda fuera.
  */
 @Controller('restaurants/:id/tickets')
-@UseGuards(JwtAuthGuard, RolesGuard, TenantGuard)
-@Roles(Role.OWNER, Role.SUPERADMIN)
+@UseGuards(JwtAuthGuard, TenantGuard)
+@RequirePermissions('support.use')
 @TenantParam('id')
 export class SupportController {
   constructor(private readonly supportService: SupportService) {}

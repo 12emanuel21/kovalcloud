@@ -11,7 +11,7 @@ import { MetaWhatsAppService } from '../meta-whatsapp/meta-whatsapp.service';
 import { CreateOrderDto, isWebMenuChannel, MAX_ORDER_TOTAL_COP } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { OrderStatus, OrderType, Prisma, Role } from '@prisma/client';
+import { OrderStatus, OrderType, Prisma } from '@prisma/client';
 import { OrdersGateway } from './orders.gateway';
 import { buildClosedNotice, isRestaurantClosed } from '../restaurants/business-hours';
 import { assertTenantAccess, resolveTenantFilter, TenantUser } from '../auth/tenant-access';
@@ -37,39 +37,14 @@ import {
 } from './delivery-fee';
 import type { SetDeliveryFeeDto } from './dto/set-delivery-fee.dto';
 import { availableUnits, outOfStockError, quantitiesByItem, releaseStock, reserveStock, stockAlertsOf, type StockLevel } from '../menu-items/stock';
+import { buildPaymentLinkMessage } from './payment-link-message';
+import { assertCanSetStatus, assertOrderBranch, branchWhere } from './order-access';
+import { canSeeAmounts } from '../permissions/can-see-amounts';
 import { buildReceipt, receiptFilename, type Receipt } from './receipt';
 import { renderReceiptPdf } from './receipt-pdf';
 import { computeSalesMetrics, metricsRange, resolveMetricsDays, type SalesMetrics } from './sales-metrics';
 
-/**
- * Confirmación inicial por WhatsApp. Con `paymentUrl` adjunta el link de pago (plan B si el cliente
- * cierra el checkout); sin él (Wompi apagado o link fallido) solo confirma la recepción del pedido.
- */
-export function buildPaymentLinkMessage(
-  restaurantName: string,
-  dailyNumber: number,
-  total: number,
-  paymentUrl: string | null,
-  /** Domicilio por definir: el total aún no lo incluye y el link llega cuando el local lo confirme */
-  deliveryFeePending = false,
-): string {
-  if (deliveryFeePending) {
-    return (
-      `🧾 ¡Recibimos tu pedido ${formatDailyNumber(dailyNumber)} en ${restaurantName}! ` +
-      `Productos: $${total.toLocaleString('es-CO')} COP.\n\n` +
-      `${DELIVERY_FEE_PENDING_NOTE}. En instantes te lo confirmamos por este chat junto con el link de pago.`
-    );
-  }
-  const received =
-    `🧾 ¡Recibimos tu pedido ${formatDailyNumber(dailyNumber)} en ${restaurantName}! ` +
-    `Total: $${total.toLocaleString('es-CO')} COP.`;
-  if (!paymentUrl) return `${received}\n\nEl local te confirmará el pedido por este chat.`;
-  return (
-    `${received}\n\n` +
-    `💳 Si no alcanzaste a pagar, puedes hacerlo aquí:\n${paymentUrl}\n\n` +
-    'Apenas se confirme el pago te avisamos por este chat.'
-  );
-}
+export { buildPaymentLinkMessage };
 
 /** Datos del pedido que deciden por qué canal de WhatsApp sale un mensaje */
 type RestaurantChannelOrder = {
@@ -368,12 +343,11 @@ export class OrdersService {
     }
     const restaurantId = resolveTenantFilter(user, requestedRestaurantId);
     const activeBoard = scope !== 'all';
-    // La cocina de una sede solo ve los pedidos de su sede (el dueño ve todos)
-    const kitchenBranchId = user.role === Role.KITCHEN ? user.branchId : null;
+    // Cualquier perfil con sede asignada solo ve los pedidos de su sede (sin sede ve todos)
     const orders = await this.prisma.order.findMany({
       where: {
         ...(restaurantId ? { restaurantId } : {}),
-        ...(kitchenBranchId ? { branchId: kitchenBranchId } : {}),
+        ...branchWhere(user),
         ...(activeBoard ? { createdAt: { gte: businessDayStart(new Date()) } } : {}),
       },
       include: {
@@ -409,7 +383,7 @@ export class OrdersService {
     if (!restaurant) throw new NotFoundException('Restaurante no encontrado');
 
     const orders = await this.prisma.order.findMany({
-      where: { restaurantId, createdAt: { gte: range.start, lt: range.end } },
+      where: { restaurantId, ...branchWhere(user), createdAt: { gte: range.start, lt: range.end } },
       select: {
         id: true,
         createdAt: true,
@@ -450,6 +424,7 @@ export class OrdersService {
       throw new NotFoundException('Pedido no encontrado');
     }
     assertTenantAccess(user, order.restaurantId);
+    assertOrderBranch(user, order);
 
     return { ...order, dailyNumber: await dailyNumberOf(this.prisma, order) };
   }
@@ -460,6 +435,7 @@ export class OrdersService {
         `Estado inválido. Valores permitidos: ${Object.values(OrderStatus).join(', ')}`,
       );
     }
+    assertCanSetStatus(user, status);
     let minutes: number | undefined;
     if (estimatedMinutes !== undefined && estimatedMinutes !== null) {
       minutes = Number(estimatedMinutes);
@@ -506,6 +482,7 @@ export class OrdersService {
       return this.updateOrderStatus(id, updateOrderDto.status, user);
     }
 
+    assertCanSetStatus(user, updateOrderDto.status);
     const existingOrder = await this.findOne(id, user);
     if (updateOrderDto.status) await this.syncStockForStatus(existingOrder, updateOrderDto.status);
 
@@ -902,7 +879,7 @@ export class OrdersService {
     const range = metricsRange(days);
     const [orders, products] = await Promise.all([
       this.prisma.order.findMany({
-        where: { restaurantId, createdAt: { gte: range.from, lte: range.to }, status: { not: OrderStatus.CANCELLED } },
+        where: { restaurantId, ...branchWhere(user), createdAt: { gte: range.from, lte: range.to }, status: { not: OrderStatus.CANCELLED } },
         select: {
           total: true,
           status: true,
@@ -932,7 +909,8 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('Pedido no encontrado');
     assertTenantAccess(user, order.restaurantId);
-    return buildReceipt(order, await dailyNumberOf(this.prisma, order), user.role !== Role.KITCHEN);
+    assertOrderBranch(user, order);
+    return buildReceipt(order, await dailyNumberOf(this.prisma, order), canSeeAmounts(user));
   }
 
   /** Comprobante PDF del pedido (archivo contable y respaldo interno; no es factura electrónica) */

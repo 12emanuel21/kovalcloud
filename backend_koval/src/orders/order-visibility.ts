@@ -1,7 +1,7 @@
-import { Role } from '@prisma/client';
+import { canSeeAmounts } from '../permissions/can-see-amounts';
 
 /**
- * Blindaje financiero para el rol KITCHEN: la cocina ve qué preparar, nunca cuánto vale.
+ * Blindaje financiero para quien no puede ver importes (ver canSeeAmounts): la cocina ve qué preparar, nunca cuánto vale.
  * Los importes se envían como null (no 0) para que el frontend los oculte en vez de mostrar "$0".
  */
 
@@ -30,8 +30,8 @@ export function redactOrderFinancials<T extends WithMoney>(order: T): T {
   };
 }
 
-/** Aplica el blindaje solo si quien consulta es KITCHEN (acepta un pedido o una lista) */
-export function orderViewFor<T>(role: Role | string | undefined, data: T): T {
-  if (role !== Role.KITCHEN) return data;
+/** Aplica el blindaje salvo que el usuario pueda ver importes (acepta un pedido o una lista) */
+export function orderViewFor<T>(user: { role?: string; permissions?: readonly string[] | null } | undefined, data: T): T {
+  if (canSeeAmounts(user)) return data;
   return (Array.isArray(data) ? data.map(redactOrderFinancials) : redactOrderFinancials(data as WithMoney)) as T;
 }

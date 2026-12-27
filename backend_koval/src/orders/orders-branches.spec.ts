@@ -118,10 +118,16 @@ describe('OrdersService · multisede (sede ligera)', () => {
     const real = new OrdersService(prisma, gateway, {} as any, {} as any, customers);
     await real.create(dto({ orderType: 'TAKEAWAY', branchId: 'b-60' }));
     const newOrder = emitted.filter((e) => e.event === 'new_order');
-    expect(newOrder.map((e) => e.room)).toEqual(['restaurant_rest-1', 'restaurant_rest-1_kitchen', 'restaurant_rest-1_kitchen_b-60']);
+    expect(newOrder.map((e) => e.room)).toEqual([
+      'restaurant_rest-1',
+      'restaurant_rest-1_kitchen',
+      'restaurant_rest-1_branch_b-60',
+      'restaurant_rest-1_kitchen_b-60',
+    ]);
     // El dueño ve los importes; la cocina de la sede, no
     expect(newOrder[0].payload).toMatchObject({ branchId: 'b-60', total: 10000 });
-    expect(newOrder[2].payload).toMatchObject({ branchId: 'b-60', total: null });
+    expect(newOrder[2].payload).toMatchObject({ branchId: 'b-60', total: 10000 });
+    expect(newOrder[3].payload).toMatchObject({ branchId: 'b-60', total: null });
   });
 
   it('restaurante sin sedes: el pedido no lleva branchId (igual que siempre)', async () => {
@@ -146,11 +152,11 @@ describe('OrdersService · multisede (sede ligera)', () => {
       expect(prisma.order.findMany.mock.calls[0][0].where).toEqual({ restaurantId: 'rest-1', branchId: 'b-60' });
     });
 
-    it('el dueño y la cocina sin sede ven todos los pedidos del local', async () => {
+    it('cualquier perfil con sede (incluso rol OWNER) solo ve su sede; sin sede, todos los pedidos del local', async () => {
       const { prisma, service } = listWith();
       await service.findAll({ role: Role.OWNER, restaurantId: 'rest-1', branchId: 'b-60' }, undefined, 'all');
       await service.findAll({ role: Role.KITCHEN, restaurantId: 'rest-1', branchId: null }, undefined, 'all');
-      expect(prisma.order.findMany.mock.calls[0][0].where).toEqual({ restaurantId: 'rest-1' });
+      expect(prisma.order.findMany.mock.calls[0][0].where).toEqual({ restaurantId: 'rest-1', branchId: 'b-60' });
       expect(prisma.order.findMany.mock.calls[1][0].where).toEqual({ restaurantId: 'rest-1' });
     });
   });

@@ -54,6 +54,8 @@ describe('AdminRolesService: bordes', () => {
   let twoFactor: { assertSudo: jest.Mock };
   let service: AdminRolesService;
 
+  let gateway: { disconnectUser: jest.Mock };
+
   beforeEach(() => {
     prisma = {
       roleProfile: {
@@ -63,10 +65,11 @@ describe('AdminRolesService: bordes', () => {
         update: jest.fn().mockImplementation(async ({ data }) => ({ id: 'p1', ...data })),
         delete: jest.fn().mockResolvedValue({ id: 'p1' }),
       },
-      user: { count: jest.fn().mockResolvedValue(0) },
+      user: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]) },
     };
+    gateway = { disconnectUser: jest.fn() };
     twoFactor = { assertSudo: jest.fn() };
-    service = new AdminRolesService(prisma, twoFactor as any);
+    service = new AdminRolesService(prisma, twoFactor as any, gateway as any);
   });
 
   it('create: slug con tildes, nombre sin slug explícito', async () => {

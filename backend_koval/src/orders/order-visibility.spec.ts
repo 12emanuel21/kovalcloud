@@ -22,9 +22,13 @@ describe('order-visibility (blindaje financiero KITCHEN)', () => {
     expect(order.total).toBe(52000);
   });
 
-  it('solo se aplica a KITCHEN, para un pedido o una lista', () => {
-    expect(orderViewFor(Role.KITCHEN, [order])[0].total).toBeNull();
-    expect(orderViewFor(Role.OWNER, order)).toBe(order);
-    expect(orderViewFor(Role.SUPERADMIN, [order])[0].total).toBe(52000);
+  it('se aplica a quien no puede ver importes, para un pedido o una lista', () => {
+    const cocina = { role: Role.KITCHEN, permissions: ['kds.view', 'orders.view', 'orders.manage'] };
+    const caja = { role: Role.KITCHEN, permissions: ['pos.use', 'orders.view'] };
+    expect(orderViewFor(cocina, [order])[0].total).toBeNull();
+    expect(orderViewFor(undefined, order).total).toBeNull();
+    expect(orderViewFor(caja, order)).toBe(order);
+    expect(orderViewFor({ role: Role.OWNER, permissions: ['dashboard.view'] }, order)).toBe(order);
+    expect(orderViewFor({ role: Role.SUPERADMIN }, [order])[0].total).toBe(52000);
   });
 });

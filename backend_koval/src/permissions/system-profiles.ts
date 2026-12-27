@@ -7,7 +7,7 @@ export interface SystemProfileDef {
   readonly slug: string;
   readonly name: string;
   readonly description: string;
-  /** Rol base: los endpoints existentes se autorizan por rol, no por permiso */
+  /** Rol base (compatibilidad): los endpoints de restaurante se autorizan por permisos del perfil, no por rol */
   readonly baseRole: Role;
   readonly homePath: string;
   readonly permissions: readonly PermissionKey[];
@@ -18,8 +18,8 @@ export const ADMIN_PROFILE_SLUG = 'admin';
 /**
  * Perfiles del sistema. La migración `role_profiles` los inserta con estos mismos ids y permisos.
  * - Caja es KITCHEN a propósito: con baseRole OWNER heredaría acceso de dueño en los endpoints por rol.
- * - Cocina: lo que hoy permite @KitchenAccess (pedidos: listar/detalle/estado/despacho/envío/archivar;
- *   menú: disponibilidad y stock diario).
+ * - Cocina: pedidos (listar/detalle/estado/despacho/envío/archivar, sin importes);
+ *   menú: disponibilidad y stock diario.
  */
 export const SYSTEM_PROFILES: readonly SystemProfileDef[] = [
   {

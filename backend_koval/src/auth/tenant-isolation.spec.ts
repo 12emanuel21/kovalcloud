@@ -3,7 +3,6 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
-import { RolesGuard } from './guards/roles.guard';
 import { TenantGuard } from './guards/tenant.guard';
 import { ChatsController } from '../chats/chats.controller';
 import { OrdersController } from '../orders/orders.controller';
@@ -13,8 +12,8 @@ import { OrdersService } from '../orders/orders.service';
  * Aislamiento multi-tenant de los endpoints sensibles: el envío manual / handover de chats
  * y la exportación contable a Excel. El restaurante A nunca debe leer ni actuar sobre el B.
  */
-const ownerA = { role: Role.OWNER, restaurantId: 'rest-A' };
-const kitchenA = { role: Role.KITCHEN, restaurantId: 'rest-A' };
+const ownerA = { role: Role.OWNER, restaurantId: 'rest-A', permissions: ['chats.view', 'chats.reply', 'reports.view'] };
+const kitchenA = { role: Role.KITCHEN, restaurantId: 'rest-A', permissions: ['kds.view', 'orders.view', 'orders.manage'] };
 const superadmin = { role: Role.SUPERADMIN, restaurantId: null };
 
 const guardsOf = (target: object) => (Reflect.getMetadata(GUARDS_METADATA, target) ?? []) as unknown[];
@@ -34,7 +33,7 @@ const contextFor = (
 describe('Aislamiento multi-tenant · chats (envío manual y pausa del bot)', () => {
   const reflector = new Reflector();
   const tenantGuard = new TenantGuard(reflector);
-  const rolesGuard = new RolesGuard(reflector);
+  const jwtGuard = new JwtAuthGuard(reflector);
   const handlers = [
     ChatsController.prototype.sendMessage,
     ChatsController.prototype.setHandover,
@@ -43,8 +42,8 @@ describe('Aislamiento multi-tenant · chats (envío manual y pausa del bot)', ()
     ChatsController.prototype.listConversations,
   ];
 
-  it('todo el controlador exige JWT, rol y pertenencia al restaurante', () => {
-    expect(guardsOf(ChatsController)).toEqual([JwtAuthGuard, RolesGuard, TenantGuard]);
+  it('todo el controlador exige JWT, permisos y pertenencia al restaurante', () => {
+    expect(guardsOf(ChatsController)).toEqual([JwtAuthGuard, TenantGuard]);
   });
 
   it('OWNER del restaurante A recibe 403 al escribir o pausar el bot en un chat del B', () => {
@@ -69,9 +68,14 @@ describe('Aislamiento multi-tenant · chats (envío manual y pausa del bot)', ()
     expect(tenantGuard.canActivate(god)).toBe(true);
   });
 
-  it('KITCHEN queda fuera aunque sea de ese mismo restaurante', () => {
+  it('un perfil sin chats.view / chats.reply queda fuera aunque sea de ese mismo restaurante', async () => {
+    jest.spyOn(Object.getPrototypeOf(JwtAuthGuard.prototype), 'canActivate').mockResolvedValue(true);
     const ctx = contextFor(ChatsController, ChatsController.prototype.sendMessage, kitchenA, { params: { id: 'rest-A' } });
-    expect(() => rolesGuard.canActivate(ctx)).toThrow(ForbiddenException);
+    await expect(jwtGuard.canActivate(ctx)).rejects.toThrow(ForbiddenException);
+    const viewOnly = { ...kitchenA, permissions: ['chats.view'] };
+    await expect(jwtGuard.canActivate(contextFor(ChatsController, ChatsController.prototype.getConversation, viewOnly))).resolves.toBe(true);
+    await expect(jwtGuard.canActivate(contextFor(ChatsController, ChatsController.prototype.sendMessage, viewOnly))).rejects.toThrow(/chats\.reply/);
+    jest.restoreAllMocks();
   });
 });
 
@@ -85,10 +89,15 @@ describe('Aislamiento multi-tenant · GET /orders/export/excel', () => {
     return { prisma, service };
   };
 
-  it('exige JWT y rol OWNER/SUPERADMIN (KITCHEN recibe 403)', () => {
-    expect(guardsOf(OrdersController.prototype.exportExcel)).toEqual([JwtAuthGuard, RolesGuard]);
-    const ctx = contextFor(OrdersController, OrdersController.prototype.exportExcel, kitchenA);
-    expect(() => new RolesGuard(new Reflector()).canActivate(ctx)).toThrow(ForbiddenException);
+  it('exige JWT y reports.view (cocina recibe 403)', async () => {
+    expect(guardsOf(OrdersController.prototype.exportExcel)).toEqual([JwtAuthGuard]);
+    jest.spyOn(Object.getPrototypeOf(JwtAuthGuard.prototype), 'canActivate').mockResolvedValue(true);
+    const jwtGuard = new JwtAuthGuard(new Reflector());
+    const kitchenCtx = contextFor(OrdersController, OrdersController.prototype.exportExcel, kitchenA);
+    await expect(jwtGuard.canActivate(kitchenCtx)).rejects.toThrow(/reports\.view/);
+    const ownerCtx = contextFor(OrdersController, OrdersController.prototype.exportExcel, ownerA);
+    await expect(jwtGuard.canActivate(ownerCtx)).resolves.toBe(true);
+    jest.restoreAllMocks();
   });
 
   it('OWNER del restaurante A recibe 403 al pedir el Excel del B, sin consultar pedidos', async () => {

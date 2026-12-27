@@ -12,6 +12,8 @@ describe('AdminRolesService', () => {
   let service: AdminRolesService;
   const dto = { name: 'Mesero', homePath: '/caja', permissions: ['pos.use', 'pos.use', 'orders.view'] } as any;
 
+  let gateway: { disconnectUser: jest.Mock };
+
   beforeEach(() => {
     prisma = {
       roleProfile: {
@@ -22,10 +24,11 @@ describe('AdminRolesService', () => {
         update: jest.fn().mockImplementation(async ({ data }) => ({ id: 'p1', ...data })),
         delete: jest.fn().mockResolvedValue({ id: 'p1' }),
       },
-      user: { count: jest.fn().mockResolvedValue(0) },
+      user: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]) },
     };
+    gateway = { disconnectUser: jest.fn() };
     twoFactor = { assertSudo: jest.fn() };
-    service = new AdminRolesService(prisma, twoFactor as any);
+    service = new AdminRolesService(prisma, twoFactor as any, gateway as any);
   });
 
   it('list: devuelve catálogo agrupado y ordena sistema primero', async () => {
@@ -42,7 +45,7 @@ describe('AdminRolesService', () => {
       });
     });
 
-    it('baseRole OWNER en perfil personalizado: 400 sin tocar la BD (temporal)', async () => {
+    it('baseRole OWNER en perfil personalizado: 400 sin tocar la BD (se mantiene el bloqueo)', async () => {
       const err = await service.create({ ...dto, baseRole: 'OWNER' }, sudo).catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestException);
       expect(err.message).toContain('KITCHEN');
@@ -79,6 +82,18 @@ describe('AdminRolesService', () => {
     it('perfil de sistema no admin: no puede quedar vacío', async () => {
       prisma.roleProfile.findUnique.mockResolvedValue({ id: 'p1', slug: 'caja', name: 'Caja', isSystem: true });
       await expect(service.update('p1', { permissions: [] }, sudo)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('cambiar permisos u homePath cierra los sockets de los usuarios del perfil; cambiar solo el nombre no', async () => {
+      prisma.roleProfile.findUnique.mockResolvedValue({ id: 'p1', slug: 'mesero', name: 'Mesero', isSystem: false });
+      await service.update('p1', { name: 'Otro nombre' } as any, sudo);
+      expect(gateway.disconnectUser).not.toHaveBeenCalled();
+      await service.update('p1', { permissions: ['pos.use'] } as any, sudo);
+      expect(prisma.user.findMany).toHaveBeenCalledWith({ where: { roleProfileId: 'p1' }, select: { id: true } });
+      expect(gateway.disconnectUser.mock.calls.map((c) => c[0])).toEqual(['u1', 'u2']);
+      gateway.disconnectUser.mockClear();
+      await service.update('p1', { homePath: '/caja' } as any, sudo);
+      expect(gateway.disconnectUser).toHaveBeenCalledTimes(2);
     });
 
     it('edita nombre y permisos; slug y baseRole nunca llegan a la BD', async () => {

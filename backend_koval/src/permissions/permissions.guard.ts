@@ -5,9 +5,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { resolveFeatures } from '../plans/plan-features';
 import { effectivePermissions } from './effective-permissions';
 import { PERMISSIONS_KEY } from './permissions.decorator';
-import { PERMISSIONS, type PermissionKey } from './permissions.catalog';
-
-const labelOf = (key: PermissionKey) => PERMISSIONS.find((p) => p.key === key)?.label ?? key;
+import type { PermissionKey } from './permissions.catalog';
+import { assertPermissions } from './require-permissions';
 
 /**
  * Autoriza por permisos del perfil. Va DESPUÉS de JwtAuthGuard. Perfil y plan se leen de la BD en
@@ -43,17 +42,14 @@ export class PermissionsGuard implements CanActivate {
     if (!current) throw new ForbiddenException('No tienes permisos para realizar esta acción');
     if (current.role === Role.SUPERADMIN) return true;
 
-    const granted = new Set<string>(
+    assertPermissions(
       effectivePermissions({
         role: current.role,
         roleProfile: current.roleProfile,
         features: current.restaurant ? resolveFeatures(current.restaurant) : null,
       }),
+      required,
     );
-    const missing = required.filter((key) => !granted.has(key));
-    if (missing.length > 0) {
-      throw new ForbiddenException(`Tu perfil no tiene el permiso requerido: ${missing.map((k) => `${labelOf(k)} (${k})`).join(', ')}`);
-    }
     return true;
   }
 }

@@ -18,13 +18,23 @@ import { redactOrderFinancials } from './order-visibility';
 import { isTokenRevoked } from '../auth/token-revocation';
 import { corsOrigin } from '../common/cors-origins';
 import { INCOMING_MESSAGE_EVENT, type IncomingMessageAlert } from '../chats/incoming-message-alert';
+import { effectivePermissions } from '../permissions/effective-permissions';
+import { resolveFeatures } from '../plans/plan-features';
+import {
+  branchKitchenRoom,
+  branchRoom,
+  canJoinOrders,
+  chatsRoom,
+  kitchenRoom,
+  reservationsRoom,
+  restaurantRoom,
+  roomsFor,
+  stockRoom,
+} from './socket-rooms';
+
+export { branchKitchenRoom };
 
 type SocketUser = TenantUser & { id: string };
-
-/** Sala del personal de cocina: recibe los mismos eventos, sin datos financieros */
-const kitchenRoom = (restaurantId: string) => `restaurant_${restaurantId}_kitchen`;
-/** Cocina de una sede (multisede): solo los pedidos de esa sede, sin datos financieros */
-export const branchKitchenRoom = (restaurantId: string, branchId: string) => `restaurant_${restaurantId}_kitchen_${branchId}`;
 
 // Mismos orígenes que la API REST (FRONTEND_URL, kobepos.com, www.kobepos.com...); la conexión exige JWT
 @WebSocketGateway({
@@ -65,10 +75,25 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const payload = await this.jwtService.verifyAsync<JwtPayload>(token);
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, role: true, restaurantId: true, branchId: true, isActive: true, passwordChangedAt: true },
+        select: {
+          id: true,
+          role: true,
+          restaurantId: true,
+          branchId: true,
+          isActive: true,
+          passwordChangedAt: true,
+          roleProfile: { select: { slug: true, permissions: true } },
+          restaurant: { select: { planTier: true, enabledFeatures: true } },
+        },
       });
       if (!user?.isActive || isTokenRevoked(payload.iat, user.passwordChangedAt)) return null;
-      return { id: user.id, role: user.role, restaurantId: user.restaurantId, branchId: user.branchId ?? null };
+      // Permisos efectivos (perfil ∩ plan) al conectar: si cambian, el panel de admin cierra el socket para re-entrar
+      const permissions = effectivePermissions({
+        role: user.role,
+        roleProfile: user.roleProfile,
+        features: user.restaurant ? resolveFeatures(user.restaurant) : null,
+      });
+      return { id: user.id, role: user.role, restaurantId: user.restaurantId, branchId: user.branchId ?? null, permissions };
     } catch {
       return null;
     }
@@ -111,35 +136,34 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return this.reject(client, `Sin acceso a la sala del restaurante ${restaurantId}`);
     }
 
-    // La cocina va a una sala propia que solo recibe pedidos sin importes; la de una sede, a la de su sede
-    const room = this.roomFor(user, restaurantId);
-    client.join(room);
-    this.logger.log(`🏢 Cliente ${client.id} suscrito a sala: ${room}`);
-    return { event: 'joined_restaurant', room };
-  }
+    // Sin permiso para ver pedidos o la cocina no se entra a ninguna sala
+    if (!canJoinOrders(user)) {
+      return this.reject(client, 'Tu perfil no tiene permiso para recibir eventos en tiempo real');
+    }
 
-  private roomFor(user: SocketUser, restaurantId: string): string {
-    if (user.role !== Role.KITCHEN) return `restaurant_${restaurantId}`;
-    return user.branchId ? branchKitchenRoom(restaurantId, user.branchId) : kitchenRoom(restaurantId);
+    // Las salas las decide el servidor por permisos: importes solo con canSeeAmounts; chats, reservas y stock aparte
+    const rooms = roomsFor(user, restaurantId);
+    for (const room of rooms) void client.join(room);
+    this.logger.log(`🏢 Cliente ${client.id} suscrito a salas: ${rooms.join(', ')}`);
+    return { event: 'joined_restaurant', room: rooms[0], rooms };
   }
 
   /**
-   * La cuenta de cocina cambió de sede: sus KDS abiertos pasan a la sala de la nueva sede sin
-   * recargar ni cerrar sesión.
+   * La cuenta cambió de sede: sus pantallas abiertas pasan a las salas de la nueva sede sin recargar
+   * ni cerrar sesión (las salas se recalculan con sus permisos).
    */
   moveUserToBranch(userId: string, branchId: string | null) {
     if (!this.server) return;
     for (const client of this.server.sockets.sockets.values()) {
       const user = client.data.user as SocketUser | undefined;
-      if (user?.id !== userId || user.role !== Role.KITCHEN) continue;
-      const kitchenRooms = [...client.rooms].filter((room) => /^restaurant_.+_kitchen(_.+)?$/.test(room));
+      if (user?.id !== userId || !user.restaurantId) continue;
+      const prefix = restaurantRoom(user.restaurantId);
+      const joined = [...client.rooms].filter((room) => room === prefix || room.startsWith(`${prefix}_`));
+      if (joined.length === 0) continue;
       const updated: SocketUser = { ...user, branchId };
       client.data.user = updated;
-      for (const room of kitchenRooms) {
-        const restaurantId = /^restaurant_(.+?)_kitchen/.exec(room)?.[1];
-        void client.leave(room);
-        if (restaurantId) void client.join(this.roomFor(updated, restaurantId));
-      }
+      for (const room of joined) void client.leave(room);
+      for (const room of roomsFor(updated, user.restaurantId)) void client.join(room);
     }
   }
 
@@ -162,9 +186,11 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const kitchenOrder = redactOrderFinancials(order as Record<string, any>);
     const branchId = (order as { branchId?: unknown } | null)?.branchId;
     for (const event of events) {
-      this.server.to(`restaurant_${restaurantId}`).emit(event, order);
+      this.server.to(restaurantRoom(restaurantId)).emit(event, order);
       this.server.to(kitchenRoom(restaurantId)).emit(event, kitchenOrder);
       if (typeof branchId === 'string' && branchId) {
+        // Quien tiene sede solo recibe los pedidos de su sede: con importes (Caja) o sin ellos (cocina)
+        this.server.to(branchRoom(restaurantId, branchId)).emit(event, order);
         this.server.to(branchKitchenRoom(restaurantId, branchId)).emit(event, kitchenOrder);
       }
     }
@@ -188,12 +214,12 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
   /** Reserva nueva o con cambio de estado (bot o panel): la vista de Reservas se actualiza sola */
   emitReservationUpdated(restaurantId: string, reservation: { id: string; status: string }) {
     if (!this.server) return;
-    this.server.to(`restaurant_${restaurantId}`).emit('reservation_updated', { restaurantId, ...reservation });
+    this.server.to(reservationsRoom(restaurantId)).emit('reservation_updated', { restaurantId, ...reservation });
   }
 
   /**
    * Stock diario: un producto quedó con pocas unidades (product_low_stock) o agotado
-   * (product_out_of_stock). Va a la sala del restaurante (dashboard / Kanban del dueño).
+   * (product_out_of_stock). Va a la sala de stock (inventory.manage o menu.view).
    */
   emitStockAlerts(
     restaurantId: string,
@@ -203,29 +229,29 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
     for (const alert of alerts) {
       const event = alert.status === 'OUT_OF_STOCK' ? 'product_out_of_stock' : 'product_low_stock';
       this.logger.log(`📦 Emitiendo evento [${event}] (${alert.name}: ${alert.stockQuantity}) a sala restaurant_${restaurantId}`);
-      this.server.to(`restaurant_${restaurantId}`).emit(event, { restaurantId, ...alert });
+      this.server.to(stockRoom(restaurantId)).emit(event, { restaurantId, ...alert });
     }
   }
 
   /**
    * Chat que necesita a una persona (protocolo anti-tóxico o reclamo): la IA ya se pausó sola. Va solo
-   * a la sala del restaurante (dueño/caja, Inbox); la cocina no lo recibe.
+   * a la sala de chats (chats.view); la cocina no lo recibe.
    */
   emitChatAttention(restaurantId: string, alert: { customerPhone: string; reason: string }) {
     if (!this.server) return;
     this.logger.warn(`⚠️ Emitiendo evento [chat_attention_required] a sala restaurant_${restaurantId}`);
     this.server
-      .to(`restaurant_${restaurantId}`)
+      .to(chatsRoom(restaurantId))
       .emit('chat_attention_required', { restaurantId, ...alert, at: new Date().toISOString() });
   }
 
   /**
    * Un cliente escribió por WhatsApp: aviso para la caja / Inbox (badge, toast y sonido del panel).
-   * Va solo a la sala del restaurante; la cocina (sala propia) no lo recibe.
+   * Va solo a la sala de chats (chats.view); la cocina no lo recibe.
    */
   emitIncomingMessage(alert: IncomingMessageAlert) {
     if (!this.server) return;
-    this.server.to(`restaurant_${alert.restaurantId}`).emit(INCOMING_MESSAGE_EVENT, alert);
+    this.server.to(chatsRoom(alert.restaurantId)).emit(INCOMING_MESSAGE_EVENT, alert);
   }
 
   /**
@@ -234,6 +260,8 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
    */
   emitOrderLeftBranch(restaurantId: string, orderId: string, previousBranchId: string) {
     if (!this.server) return;
-    this.server.to(branchKitchenRoom(restaurantId, previousBranchId)).emit('order_removed', { id: orderId, restaurantId });
+    for (const room of [branchKitchenRoom(restaurantId, previousBranchId), branchRoom(restaurantId, previousBranchId)]) {
+      this.server.to(room).emit('order_removed', { id: orderId, restaurantId });
+    }
   }
 }

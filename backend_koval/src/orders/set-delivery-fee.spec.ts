@@ -6,7 +6,7 @@ import { OrdersService } from './orders.service';
 import { OrdersController } from './orders.controller';
 import { OrdersGateway } from './orders.gateway';
 import { SetDeliveryFeeDto } from './dto/set-delivery-fee.dto';
-import { KITCHEN_ACCESS_KEY } from '../auth/decorators/kitchen-access.decorator';
+import { PERMISSIONS_KEY } from '../permissions/permissions.decorator';
 import {
   DEFAULT_DELIVERY_FEE_PRESETS,
   buildDeliveryFeeMessage,
@@ -200,10 +200,10 @@ describe('PATCH /orders/:id/delivery-fee (botones rápidos del Kanban)', () => {
     await expect(errors({ deliveryFee: 3000, branchId: 'sede-2' })).resolves.toEqual(['branchId']);
   });
 
-  it('roles operativos: dueño y cocina; la cocina recibe la respuesta sin importes', async () => {
-    const meta = (handler: unknown) => Reflect.getMetadata(KITCHEN_ACCESS_KEY, handler as object);
-    expect(meta(OrdersController.prototype.setDeliveryFee)).toBe(true);
-    expect(meta(OrdersController.prototype.deliveryFeeOptions)).toBe(true);
+  it('exige orders.manage / orders.view; quien no ve importes (cocina) recibe la respuesta sin importes', async () => {
+    const meta = (handler: unknown) => Reflect.getMetadata(PERMISSIONS_KEY, handler as object);
+    expect(meta(OrdersController.prototype.setDeliveryFee)).toEqual(['orders.manage']);
+    expect(meta(OrdersController.prototype.deliveryFeeOptions)).toEqual(['orders.view']);
 
     const { service } = build();
     const controller = new OrdersController(service);

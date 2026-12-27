@@ -54,8 +54,8 @@ describe('MenuItemsService.toggleAvailability', () => {
     expect(prisma.menuItem.update).not.toHaveBeenCalled();
   });
 
-  it('JwtAuthGuard deja a la cocina usar toggle-availability pero no el PATCH completo ni el DELETE', async () => {
-    const kitchen = { role: Role.KITCHEN, restaurantId: 'r1' };
+  it('JwtAuthGuard: toggle-availability exige menu.view; el PATCH completo, el DELETE y el alta, menu.edit', async () => {
+    const kitchen = { role: Role.KITCHEN, restaurantId: 'r1', permissions: ['kds.view', 'orders.view', 'menu.view'] };
     const ctx = (handler: Function) =>
       ({
         getHandler: () => handler,

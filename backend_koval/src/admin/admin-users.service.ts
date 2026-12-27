@@ -136,6 +136,8 @@ export class AdminUsersService {
     }
 
     const roleChanged = assign !== undefined && assign.role !== target.role;
+    // Mismo rol base pero otro perfil (Caja <-> Cocina): también cambian sus permisos y salas de socket
+    const profileChanged = roleChanged || (assign?.roleProfileId !== undefined && assign.roleProfileId !== target.roleProfileId);
     // Un OWNER no tiene sede de cocina
     const branchId = roleChanged && finalRole === Role.OWNER ? null : dto.branchId;
     const data: Prisma.UserUncheckedUpdateInput = {
@@ -157,8 +159,8 @@ export class AdminUsersService {
       // Los efectos en sockets solo ocurren tras el éxito del update en BD
       if (dto.isActive === false) {
         this.ordersGateway.disconnectUser(target.id);
-      } else if (roleChanged) {
-        // El rol vive en el socket autenticado: se cierra para que reconecte con el rol nuevo
+      } else if (profileChanged) {
+        // Rol y permisos viven en el socket autenticado: se cierra para que reconecte con los nuevos
         this.ordersGateway.disconnectUser(target.id, 'Tu rol cambió: inicia sesión de nuevo');
       } else if (branchId !== undefined && finalRole === Role.KITCHEN) {
         this.ordersGateway.moveUserToBranch(target.id, branchId);
@@ -205,7 +207,7 @@ export class AdminUsersService {
   private async findTarget(id: string) {
     const target = await this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, email: true, role: true, isActive: true, restaurantId: true },
+      select: { id: true, email: true, role: true, isActive: true, restaurantId: true, roleProfileId: true },
     });
     if (!target) throw new NotFoundException('Usuario no encontrado');
     return target;

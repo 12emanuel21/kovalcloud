@@ -6,7 +6,6 @@ import { buildCustomerDispatchMessage, buildDriverDispatchMessage } from './disp
 import { DriversController } from '../drivers/drivers.controller';
 import { DriversService, normalizeDriverPhone } from '../drivers/drivers.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../auth/guards/roles.guard';
 import { TenantGuard } from '../auth/guards/tenant.guard';
 
 const ORDER_ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -163,7 +162,7 @@ describe('Repartidores: CRUD y acceso', () => {
     expect(prisma.deliveryDriver.delete).not.toHaveBeenCalled();
   });
 
-  it('la cocina solo puede listar (modal del KDS); crear/editar/borrar es de OWNER o SUPERADMIN', async () => {
+  it('listar exige orders.manage (modal del KDS); crear/editar/borrar exige settings.edit', async () => {
     const reflector = new Reflector();
     const ctx = (handler: Function, user: unknown, params: Record<string, string> = { id: 'rest-1' }) =>
       ({
@@ -171,15 +170,15 @@ describe('Repartidores: CRUD y acceso', () => {
         getClass: () => DriversController,
         switchToHttp: () => ({ getRequest: () => ({ user, params, query: {}, body: {} }) }),
       }) as unknown as ExecutionContext;
-    const kitchen = { role: Role.KITCHEN, restaurantId: 'rest-1' };
+    const kitchen = { role: Role.KITCHEN, restaurantId: 'rest-1', permissions: ['kds.view', 'orders.view', 'orders.manage'] };
+    const settingsEditor = { role: Role.KITCHEN, restaurantId: 'rest-1', permissions: ['settings.edit'] };
     jest.spyOn(Object.getPrototypeOf(JwtAuthGuard.prototype), 'canActivate').mockResolvedValue(true);
     const jwt = new JwtAuthGuard(reflector);
-    const roles = new RolesGuard(reflector);
 
     await expect(jwt.canActivate(ctx(DriversController.prototype.list, kitchen))).resolves.toBe(true);
-    expect(roles.canActivate(ctx(DriversController.prototype.list, kitchen))).toBe(true);
     await expect(jwt.canActivate(ctx(DriversController.prototype.create, kitchen))).rejects.toThrow(ForbiddenException);
-    expect(() => roles.canActivate(ctx(DriversController.prototype.create, kitchen))).toThrow(ForbiddenException);
+    await expect(jwt.canActivate(ctx(DriversController.prototype.create, settingsEditor))).resolves.toBe(true);
+    await expect(jwt.canActivate(ctx(DriversController.prototype.list, settingsEditor))).rejects.toThrow(ForbiddenException);
     // Otro restaurante: TenantGuard corta incluso al dueño
     expect(() =>
       new TenantGuard(reflector).canActivate(ctx(DriversController.prototype.list, { role: Role.OWNER, restaurantId: 'rest-1' }, { id: 'rest-2' })),

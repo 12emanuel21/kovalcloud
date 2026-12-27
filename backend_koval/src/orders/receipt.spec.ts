@@ -4,7 +4,7 @@ import { OrdersService } from './orders.service';
 import { OrdersController } from './orders.controller';
 import { RECEIPT_FOOTER, buildReceipt, receiptFilename, type ReceiptOrder } from './receipt';
 import { RECEIPT_COLUMNS, branchLabel, receiptLines, renderReceiptPdf, winAnsiBytes, wrap } from './receipt-pdf';
-import { KITCHEN_ACCESS_KEY } from '../auth/decorators/kitchen-access.decorator';
+import { PERMISSIONS_KEY } from '../permissions/permissions.decorator';
 
 const ORDER: ReceiptOrder = {
   id: 'o1',
@@ -117,21 +117,23 @@ describe('Comanda / ticket y comprobante PDF', () => {
 
     it('el dueño recibe importes; la cocina, la comanda sin importes; otro restaurante: prohibido', async () => {
       const { service, prisma } = build();
-      await expect(service.receipt('o1', { role: Role.OWNER, restaurantId: 'rest-1' })).resolves.toMatchObject({ total: 50000, number: '#07' });
-      await expect(service.receipt('o1', { role: Role.KITCHEN, restaurantId: 'rest-1' })).resolves.toMatchObject({ total: null });
+      await expect(service.receipt('o1', { role: Role.OWNER, restaurantId: 'rest-1', permissions: ['dashboard.view', 'orders.view'] })).resolves.toMatchObject({ total: 50000, number: '#07' });
+      // Caja (pos.use) ve importes; Cocina (kds.view) no
+      await expect(service.receipt('o1', { role: Role.KITCHEN, restaurantId: 'rest-1', permissions: ['pos.use', 'orders.view'] })).resolves.toMatchObject({ total: 50000 });
+      await expect(service.receipt('o1', { role: Role.KITCHEN, restaurantId: 'rest-1', permissions: ['kds.view', 'orders.view'] })).resolves.toMatchObject({ total: null });
       await expect(service.receipt('o1', { role: Role.OWNER, restaurantId: 'rest-2' })).rejects.toThrow();
       expect(prisma.order.findUnique.mock.calls[0][0].include).toMatchObject({ branch: { select: { name: true, address: true } } });
       const { service: empty } = build(null);
       await expect(empty.receipt('x', { role: Role.OWNER, restaurantId: 'rest-1' })).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('PDF con nombre de archivo; la comanda la puede imprimir la cocina, el PDF no', async () => {
+    it('PDF con nombre de archivo; comanda y PDF exigen orders.view (los importes se ocultan sin permiso)', async () => {
       const { service } = build();
-      const { buffer, filename } = await service.receiptPdf('o1', { role: Role.OWNER, restaurantId: 'rest-1' });
+      const { buffer, filename } = await service.receiptPdf('o1', { role: Role.OWNER, restaurantId: 'rest-1', permissions: ['dashboard.view'] });
       expect(buffer.subarray(0, 5).toString()).toBe('%PDF-');
       expect(filename).toMatch(/^comprobante-betania-express-07-/);
-      expect(Reflect.getMetadata(KITCHEN_ACCESS_KEY, OrdersController.prototype.receipt)).toBe(true);
-      expect(Reflect.getMetadata(KITCHEN_ACCESS_KEY, OrdersController.prototype.receiptPdf)).toBeUndefined();
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, OrdersController.prototype.receipt)).toEqual(['orders.view']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, OrdersController.prototype.receiptPdf)).toEqual(['orders.view']);
       expect(RECEIPT_FOOTER).not.toMatch(/^Factura/);
     });
   });

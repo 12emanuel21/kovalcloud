@@ -130,10 +130,10 @@ describe('AdminUsersService: perfiles (roleProfileId)', () => {
     service = new AdminUsersService(prisma, gateway as any, { assertSudo: jest.fn() } as any);
   });
 
-  it('mismo baseRole: asigna el perfil sin desconectar sockets', async () => {
+  it('mismo baseRole: asigna el perfil y desconecta (cambian sus permisos y salas)', async () => {
     await service.update('sa-1', 't', { roleProfileId: UUID } as any, sudo);
     expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ role: 'KITCHEN', roleProfileId: UUID });
-    expect(gateway.disconnectUser).not.toHaveBeenCalled();
+    expect(gateway.disconnectUser).toHaveBeenCalledWith('t', 'Tu rol cambió: inicia sesión de nuevo');
   });
 
   it('cambia el baseRole: desconecta al usuario', async () => {
