@@ -6,12 +6,14 @@ import { isValidPassword } from '@/lib/admin/password';
 import CreateUserSuccess from './CreateUserSuccess';
 import ModalShell from '@/components/admin/ModalShell';
 import PasswordField from './PasswordField';
-import { ROLE_LABELS, inputClass, type AdminUser, type UserCreate } from './types';
+import type { RoleProfile } from '@/components/admin/roles/types';
+import { inputClass, type AdminUser, type UserCreate } from './types';
 import type { RestaurantOption } from './useAdminUsers';
 import { useRestaurantBranches } from './useRestaurantBranches';
 
 interface Props {
   restaurants: RestaurantOption[];
+  profiles: RoleProfile[];
   onSubmit: (payload: UserCreate) => Promise<AdminUser>;
   onClose: () => void;
 }
@@ -20,10 +22,10 @@ const labelClass = 'mb-1.5 block text-xs font-semibold text-zinc-300';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Crear usuario (POST /admin/users): Dueño o Cocina de un restaurante. Al crear muestra las credenciales. */
-export default function CreateUserModal({ restaurants, onSubmit, onClose }: Props) {
+export default function CreateUserModal({ restaurants, profiles, onSubmit, onClose }: Props) {
   const [restaurantId, setRestaurantId] = useState('');
   const [filter, setFilter] = useState('');
-  const [role, setRole] = useState<'OWNER' | 'KITCHEN'>('KITCHEN');
+  const [profileChoice, setProfileChoice] = useState(''); // '' = por defecto (cocina)
   const [branchChoice, setBranchChoice] = useState<string | null>(null); // null = sin tocar
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -32,7 +34,8 @@ export default function CreateUserModal({ restaurants, onSubmit, onClose }: Prop
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ user: AdminUser; password: string } | null>(null);
 
-  const showBranch = role === 'KITCHEN' && !!restaurantId;
+  const profile = profiles.find((p) => p.id === profileChoice) ?? profiles.find((p) => p.slug === 'cocina') ?? null;
+  const showBranch = profile?.baseRole === 'KITCHEN' && !!restaurantId;
   const { branches, failed, loading } = useRestaurantBranches(restaurantId || undefined, showBranch);
   const branchId = branchChoice ?? (branches?.length === 1 ? branches[0].id : '');
 
@@ -44,6 +47,7 @@ export default function CreateUserModal({ restaurants, onSubmit, onClose }: Prop
   }, [restaurants, filter, restaurantId]);
 
   const validationError = !restaurantId ? 'Elige un restaurante.'
+    : !profile ? 'Elige un perfil.'
     : !name.trim() ? 'Escribe el nombre.'
     : !EMAIL_RE.test(email.trim()) ? 'Escribe un correo válido.'
     : !isValidPassword(password) ? 'La clave debe tener entre 8 y 72 caracteres.'
@@ -52,12 +56,12 @@ export default function CreateUserModal({ restaurants, onSubmit, onClose }: Prop
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
-    if (validationError) return setError(validationError);
+    if (validationError || !profile) return setError(validationError ?? 'Elige un perfil.');
     setSaving(true);
     setError(null);
     try {
-      const payload: UserCreate = { name: name.trim(), email: email.trim().toLowerCase(), password, role, restaurantId };
-      if (role === 'KITCHEN' && branchId) payload.branchId = branchId;
+      const payload: UserCreate = { name: name.trim(), email: email.trim().toLowerCase(), password, roleProfileId: profile.id, restaurantId };
+      if (showBranch && branchId) payload.branchId = branchId;
       const user = await onSubmit(payload);
       setCreated({ user, password });
     } catch (err: unknown) {
@@ -100,15 +104,15 @@ export default function CreateUserModal({ restaurants, onSubmit, onClose }: Prop
         </div>
 
         <div>
-          <label htmlFor="cu-role" className={labelClass}>Cargo / Rol</label>
+          <label htmlFor="cu-profile" className={labelClass}>Perfil</label>
           <select
-            id="cu-role"
-            value={role}
-            onChange={(e) => { setRole(e.target.value as 'OWNER' | 'KITCHEN'); setBranchChoice(null); }}
+            id="cu-profile"
+            value={profile?.id ?? ''}
+            onChange={(e) => { setProfileChoice(e.target.value); setBranchChoice(null); }}
             className={inputClass}
           >
-            <option value="KITCHEN">{ROLE_LABELS.KITCHEN}</option>
-            <option value="OWNER">{ROLE_LABELS.OWNER}</option>
+            {profiles.length === 0 && <option value="">Cargando perfiles...</option>}
+            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </div>
 

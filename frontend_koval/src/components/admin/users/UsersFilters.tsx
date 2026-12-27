@@ -2,13 +2,15 @@
 
 import { Search, X } from 'lucide-react';
 import type { RestaurantOption } from './useAdminUsers';
-import { ROLE_LABELS, inputClass, type AdminUserRole } from './types';
+import type { RoleProfile } from '@/components/admin/roles/types';
+import { ROLE_LABELS, inputClass } from './types';
 
 interface Props {
   searchInput: string;
   onSearch: (value: string) => void;
-  role: AdminUserRole | '';
-  onRole: (value: AdminUserRole | '') => void;
+  profile: string;
+  onProfile: (value: string) => void;
+  profiles: RoleProfile[];
   restaurantId: string;
   onRestaurant: (value: string) => void;
   restaurants: RestaurantOption[];
@@ -18,8 +20,8 @@ interface Props {
 
 const labelClass = 'mb-1 block text-xs font-semibold text-zinc-400';
 
-/** Buscador + filtros por empresa y cargo; cualquier cambio vuelve a la página 1 (lo hace el hook) */
-export default function UsersFilters({ searchInput, onSearch, role, onRole, restaurantId, onRestaurant, restaurants, hasFilters, onClear }: Props) {
+/** Buscador + filtros por empresa y perfil; cualquier cambio vuelve a la página 1 (lo hace el hook) */
+export default function UsersFilters({ searchInput, onSearch, profile, onProfile, profiles, restaurantId, onRestaurant, restaurants, hasFilters, onClear }: Props) {
   return (
     <div className="grid grid-cols-1 gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_240px_180px_auto] xl:items-end">
       <div className="md:col-span-2 xl:col-span-1">
@@ -47,12 +49,11 @@ export default function UsersFilters({ searchInput, onSearch, role, onRole, rest
         </select>
       </div>
       <div>
-        <label htmlFor="users-role" className={labelClass}>Cargo / Rol</label>
-        <select id="users-role" value={role} onChange={(e) => onRole(e.target.value as AdminUserRole | '')} className={inputClass}>
+        <label htmlFor="users-profile" className={labelClass}>Perfil</label>
+        <select id="users-profile" value={profile} onChange={(e) => onProfile(e.target.value)} className={inputClass}>
           <option value="">Todos</option>
-          {(['SUPERADMIN', 'OWNER', 'KITCHEN'] as const).map((r) => (
-            <option key={r} value={r}>{ROLE_LABELS[r]}</option>
-          ))}
+          <option value="SUPERADMIN">{ROLE_LABELS.SUPERADMIN}</option>
+          {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </div>
       <button

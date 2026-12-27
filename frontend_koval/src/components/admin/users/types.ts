@@ -15,13 +15,14 @@ export interface AdminUser {
   createdAt: string;
   restaurant: { id: string; name: string; slug: string } | null;
   branch: { id: string; name: string } | null;
+  roleProfile: { id: string; slug: string; name: string; homePath: string } | null;
 }
 
 /** Cuerpo parcial de PATCH /admin/users/:id */
 export interface UserUpdate {
   name?: string;
   email?: string;
-  role?: 'OWNER' | 'KITCHEN';
+  roleProfileId?: string;
   branchId?: string | null;
   isActive?: boolean;
 }
@@ -31,7 +32,7 @@ export interface UserCreate {
   name: string;
   email: string;
   password: string;
-  role: 'OWNER' | 'KITCHEN';
+  roleProfileId: string;
   restaurantId: string;
   branchId?: string;
 }

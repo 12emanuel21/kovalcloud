@@ -4,10 +4,12 @@ import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import ModalShell from '@/components/admin/ModalShell';
 import { useRestaurantBranches } from './useRestaurantBranches';
-import { ROLE_LABELS, inputClass, type AdminUser, type AdminUserRole, type UserUpdate } from './types';
+import type { RoleProfile } from '@/components/admin/roles/types';
+import { ROLE_LABELS, inputClass, type AdminUser, type UserUpdate } from './types';
 
 interface Props {
   user: AdminUser;
+  profiles: RoleProfile[];
   isSelf: boolean;
   onSubmit: (changes: UserUpdate) => Promise<void>;
   onClose: () => void;
@@ -16,19 +18,25 @@ interface Props {
 const labelClass = 'mb-1.5 block text-xs font-semibold text-zinc-300';
 
 /** Editar usuario (PATCH /admin/users/:id): envía solo los campos que cambiaron */
-export default function EditUserModal({ user, isSelf, onSubmit, onClose }: Props) {
+export default function EditUserModal({ user, profiles, isSelf, onSubmit, onClose }: Props) {
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
-  const [role, setRole] = useState<AdminUserRole>(user.role);
   const [branchId, setBranchId] = useState(user.branch?.id ?? '');
   const [isActive, setIsActive] = useState(user.isActive);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isSuper = user.role === 'SUPERADMIN';
+  // Sin perfil asignado (cuentas antiguas): el perfil de sistema equivalente a su rol
+  const fallbackSlug = user.role === 'OWNER' ? 'admin' : 'cocina';
+  const initialProfileId = user.roleProfile?.id ?? profiles.find((p) => p.slug === fallbackSlug)?.id ?? '';
+  const [profileChoice, setProfileChoice] = useState<string | null>(null);
+  const profileId = profileChoice ?? initialProfileId;
+  const profile = profiles.find((p) => p.id === profileId) ?? null;
+  const baseRole = profile?.baseRole ?? (user.role === 'OWNER' ? 'OWNER' : 'KITCHEN');
   const roleLocked = isSuper || isSelf;
   const restaurantId = user.restaurant?.id;
-  const showBranch = role === 'KITCHEN' && !!restaurantId;
+  const showBranch = !isSuper && baseRole === 'KITCHEN' && !!restaurantId;
 
   // Sedes del restaurante del usuario (incluye inactivas para mostrar la asignada)
   const { branches, failed: branchesFailed } = useRestaurantBranches(restaurantId, showBranch, true);
@@ -36,9 +44,9 @@ export default function EditUserModal({ user, isSelf, onSubmit, onClose }: Props
   const changes: UserUpdate = {};
   if (name.trim() !== user.name) changes.name = name.trim();
   if (email.trim().toLowerCase() !== user.email) changes.email = email.trim().toLowerCase();
-  if (!roleLocked && role !== user.role && role !== 'SUPERADMIN') changes.role = role;
+  if (!roleLocked && profileId && profileId !== initialProfileId) changes.roleProfileId = profileId;
   if (!isSuper) {
-    const targetBranch = role === 'KITCHEN' ? branchId || null : null;
+    const targetBranch = baseRole === 'KITCHEN' ? branchId || null : null;
     if (targetBranch !== (user.branch?.id ?? null)) changes.branchId = targetBranch;
   }
   if (!isSelf && isActive !== user.isActive) changes.isActive = isActive;
@@ -69,22 +77,19 @@ export default function EditUserModal({ user, isSelf, onSubmit, onClose }: Props
           <input id="eu-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
         </div>
         <div>
-          <label htmlFor="eu-role" className={labelClass}>Cargo / Rol</label>
+          <label htmlFor="eu-profile" className={labelClass}>Perfil</label>
           <select
-            id="eu-role"
-            value={role}
+            id="eu-profile"
+            value={isSuper ? 'SUPERADMIN' : profileId}
             disabled={roleLocked}
-            onChange={(e) => setRole(e.target.value as AdminUserRole)}
+            onChange={(e) => setProfileChoice(e.target.value)}
             className={inputClass}
-            title={isSuper ? 'El rol de un SuperAdmin no se puede cambiar' : isSelf ? 'No puedes cambiar tu propio rol' : undefined}
+            title={isSuper ? 'El rol de un SuperAdmin no se puede cambiar' : isSelf ? 'No puedes cambiar tu propio perfil' : undefined}
           >
             {isSuper ? (
               <option value="SUPERADMIN">{ROLE_LABELS.SUPERADMIN}</option>
             ) : (
-              <>
-                <option value="OWNER">{ROLE_LABELS.OWNER}</option>
-                <option value="KITCHEN">{ROLE_LABELS.KITCHEN}</option>
-              </>
+              profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)
             )}
           </select>
         </div>

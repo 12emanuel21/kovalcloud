@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useSudoMode } from '@/context/SudoContext';
 import { API_URL, apiErrorMessage, authHeaders } from '@/lib/admin/api';
-import { PAGE_SIZE, type AdminUser, type AdminUserRole, type AdminUsersPage, type UserCreate, type UserUpdate } from './types';
+import { PAGE_SIZE, type AdminUser, type AdminUsersPage, type UserCreate, type UserUpdate } from './types';
 
 export interface RestaurantOption {
   id: string;
@@ -20,7 +20,8 @@ export function useAdminUsers() {
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [role, setRoleState] = useState<AdminUserRole | ''>('');
+  // '' = todos; 'SUPERADMIN' = rol de plataforma; otro valor = id de perfil
+  const [profile, setProfileState] = useState('');
   const [restaurantId, setRestaurantIdState] = useState('');
   const [restaurants, setRestaurants] = useState<RestaurantOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,7 +57,8 @@ export function useAdminUsers() {
     const ctrl = new AbortController();
     const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
     if (search) params.set('search', search);
-    if (role) params.set('role', role);
+    if (profile === 'SUPERADMIN') params.set('role', 'SUPERADMIN');
+    else if (profile) params.set('roleProfileId', profile);
     if (restaurantId) params.set('restaurantId', restaurantId);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga de datos remotos
     setLoading(true);
@@ -76,10 +78,10 @@ export function useAdminUsers() {
       }
     })();
     return () => ctrl.abort();
-  }, [token, page, search, role, restaurantId, reloadKey]);
+  }, [token, page, search, profile, restaurantId, reloadKey]);
 
-  const setRole = useCallback((value: AdminUserRole | '') => {
-    setRoleState(value);
+  const setProfile = useCallback((value: string) => {
+    setProfileState(value);
     setPage(1);
   }, []);
   const setRestaurantId = useCallback((value: string) => {
@@ -89,7 +91,7 @@ export function useAdminUsers() {
   const clearFilters = useCallback(() => {
     setSearchInput('');
     setSearch('');
-    setRoleState('');
+    setProfileState('');
     setRestaurantIdState('');
     setPage(1);
   }, []);
@@ -133,12 +135,12 @@ export function useAdminUsers() {
     [send],
   );
 
-  const hasFilters = Boolean(searchInput || search || role || restaurantId);
+  const hasFilters = Boolean(searchInput || search || profile || restaurantId);
 
   return {
     meId: me?.id ?? null,
     items, total, page, setPage, loading, error, setError, notice, setNotice, reload,
-    searchInput, setSearchInput, role, setRole, restaurantId, setRestaurantId, restaurants,
+    searchInput, setSearchInput, profile, setProfile, restaurantId, setRestaurantId, restaurants,
     clearFilters, hasFilters, createUser, updateUser, resetPassword,
   };
 }

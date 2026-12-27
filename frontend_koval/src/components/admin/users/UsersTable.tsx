@@ -37,7 +37,7 @@ export default function UsersTable({ users, loading, meId, page, total, hasFilte
             <tr>
               <th className="px-3 py-3 font-semibold">Usuario</th>
               <th className="px-3 py-3 font-semibold">Empresa</th>
-              <th className="px-3 py-3 font-semibold whitespace-nowrap">Cargo / Rol</th>
+              <th className="px-3 py-3 font-semibold whitespace-nowrap">Perfil</th>
               <th className="px-3 py-3 font-semibold whitespace-nowrap">Estado / Creación</th>
               <th className="px-3 py-3 text-right font-semibold">Acciones</th>
             </tr>
@@ -89,7 +89,8 @@ export default function UsersTable({ users, loading, meId, page, total, hasFilte
                       )}
                     </td>
                     <td className="px-3 py-3">
-                      <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${ROLE_BADGE[u.role]}`}>{ROLE_LABELS[u.role]}</span>
+                      <span title={u.roleProfile?.name ?? ROLE_LABELS[u.role]}
+                        className={`inline-block max-w-[150px] truncate rounded-full border px-2 py-0.5 text-xs font-semibold ${ROLE_BADGE[u.role]}`}>{u.roleProfile?.name ?? ROLE_LABELS[u.role]}</span>
                       {u.branch && <p className="mt-0.5 max-w-[130px] truncate text-xs text-zinc-500" title={`Sede: ${u.branch.name}`}>{u.branch.name}</p>}
                     </td>
                     <td className="px-3 py-3">

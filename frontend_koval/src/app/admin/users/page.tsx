@@ -6,6 +6,7 @@ import ConfirmDeactivateModal from '@/components/admin/users/ConfirmDeactivateMo
 import CreateUserModal from '@/components/admin/users/CreateUserModal';
 import EditUserModal from '@/components/admin/users/EditUserModal';
 import ResetPasswordModal from '@/components/admin/users/ResetPasswordModal';
+import { useRoleProfiles } from '@/components/admin/roles/useRoleProfiles';
 import UsersFilters from '@/components/admin/users/UsersFilters';
 import UsersTable from '@/components/admin/users/UsersTable';
 import { useAdminUsers } from '@/components/admin/users/useAdminUsers';
@@ -14,6 +15,7 @@ import type { AdminUser, UserUpdate } from '@/components/admin/users/types';
 /** SuperAdmin › Usuarios: buscar, editar, restablecer clave y activar/desactivar cuentas de toda la plataforma */
 export default function AdminUsersPage() {
   const h = useAdminUsers();
+  const { profiles } = useRoleProfiles();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [resetting, setResetting] = useState<AdminUser | null>(null);
@@ -93,7 +95,7 @@ export default function AdminUsersPage() {
 
       <UsersFilters
         searchInput={h.searchInput} onSearch={h.setSearchInput}
-        role={h.role} onRole={h.setRole}
+        profile={h.profile} onProfile={h.setProfile} profiles={profiles}
         restaurantId={h.restaurantId} onRestaurant={h.setRestaurantId} restaurants={h.restaurants}
         hasFilters={h.hasFilters} onClear={h.clearFilters}
       />
@@ -102,8 +104,8 @@ export default function AdminUsersPage() {
         onPage={h.setPage} onEdit={setEditing} onResetPassword={setResetting} onToggleActive={toggleActive}
       />
 
-      {creating && <CreateUserModal restaurants={h.restaurants} onSubmit={h.createUser} onClose={() => setCreating(false)} />}
-      {editing && <EditUserModal user={editing} isSelf={editing.id === h.meId} onSubmit={saveEdit} onClose={() => setEditing(null)} />}
+      {creating && <CreateUserModal restaurants={h.restaurants} profiles={profiles} onSubmit={h.createUser} onClose={() => setCreating(false)} />}
+      {editing && <EditUserModal user={editing} profiles={profiles} isSelf={editing.id === h.meId} onSubmit={saveEdit} onClose={() => setEditing(null)} />}
       {resetting && (
         <ResetPasswordModal
           user={resetting}
