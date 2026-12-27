@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import ModalShell from './ModalShell';
+import ModalShell from '@/components/admin/ModalShell';
 import { useRestaurantBranches } from './useRestaurantBranches';
 import { ROLE_LABELS, inputClass, type AdminUser, type AdminUserRole, type UserUpdate } from './types';
 

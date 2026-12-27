@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { isValidPassword } from '@/lib/admin/password';
 import CreateUserSuccess from './CreateUserSuccess';
-import ModalShell from './ModalShell';
+import ModalShell from '@/components/admin/ModalShell';
 import PasswordField from './PasswordField';
 import { ROLE_LABELS, inputClass, type AdminUser, type UserCreate } from './types';
 import type { RestaurantOption } from './useAdminUsers';

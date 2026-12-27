@@ -12,7 +12,7 @@ interface Props {
   children: React.ReactNode;
 }
 
-/** Contenedor de los modales de Usuarios: Escape cierra, foco inicial dentro y devuelto al cerrar */
+/** Contenedor de los modales del panel admin: Escape cierra, foco inicial dentro y devuelto al cerrar */
 export default function ModalShell({ title, subtitle, onClose, busy = false, children }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();

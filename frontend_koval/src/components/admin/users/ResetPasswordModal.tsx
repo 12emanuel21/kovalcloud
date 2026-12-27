@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { isValidPassword } from '@/lib/admin/password';
 import PasswordField from './PasswordField';
-import ModalShell from './ModalShell';
+import ModalShell from '@/components/admin/ModalShell';
 import type { AdminUser } from './types';
 
 interface Props {
