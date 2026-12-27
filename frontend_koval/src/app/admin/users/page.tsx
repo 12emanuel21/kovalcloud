@@ -63,7 +63,7 @@ export default function AdminUsersPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-black tracking-tight text-white">Usuarios</h1>
-          <p className="mt-1 text-sm text-zinc-400">Cuentas de dueños, cocina y SuperAdmins de toda la plataforma.</p>
+          <p className="mt-1 text-sm text-zinc-400">Cuentas y perfiles de toda la plataforma.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { usePathname, useRouter } from 'next/navigation';
-import { canAccessDashboardPath, homePathForRole } from '@/lib/roles';
+import { canAccessPath, homePathForUser, permissionsLoaded } from '@/lib/permissions';
 import { Loader2 } from 'lucide-react';
 import Sidebar from '@/components/layout/Sidebar';
 import TopBar from '@/components/layout/TopBar';
@@ -28,8 +28,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  // RBAC de rutas: SUPERADMIN solo en Modo Dios; KITCHEN solo Pedidos
-  const allowedHere = !user || canAccessDashboardPath(user.role, pathname, isImpersonating);
+  // RBAC de rutas por permisos del perfil; SUPERADMIN solo en Modo Dios.
+  // Sesión antigua sin permisos: se espera al refresco del perfil (no se muestra nada restringido).
+  const permsReady = !user || permissionsLoaded(user);
+  const allowedHere = !user || (permsReady && canAccessPath(user, pathname, isImpersonating));
 
   useEffect(() => {
     if (!isLoading) {
@@ -38,16 +40,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         if (!synced) {
           router.push('/login');
         }
-      } else if (!allowedHere) {
-        router.replace(homePathForRole(user?.role));
+      } else if (permsReady && !allowedHere) {
+        router.replace(homePathForUser(user));
       }
     }
-  }, [isAuthenticated, isLoading, router, syncAuth, allowedHere, user?.role]);
+  }, [isAuthenticated, isLoading, router, syncAuth, allowedHere, permsReady, user]);
 
   const hasLocalSession = typeof window !== 'undefined' && Boolean(localStorage.getItem('koval_token'));
 
-  // Pantalla de carga mientras se verifica la sesión, se sincroniza desde localStorage o se redirige por rol
-  if (isLoading || (!isAuthenticated && hasLocalSession) || (isAuthenticated && !allowedHere)) {
+  // Pantalla de carga mientras se verifica la sesión, se sincroniza desde localStorage o se redirige por permisos
+  if (isLoading || (!isAuthenticated && hasLocalSession) || (isAuthenticated && (!permsReady || !allowedHere))) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 p-4 dark:bg-slate-950">
         <div className="flex flex-col items-center gap-3">

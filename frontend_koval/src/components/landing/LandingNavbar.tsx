@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { LayoutDashboard, LogIn, Menu, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { homePathForRole } from '@/lib/roles';
+import { homePathForUser } from '@/lib/permissions';
 import { KobeLogo } from './Brand';
 import { requestDemo, scrollToSection } from './scroll';
 
@@ -21,7 +21,7 @@ export function LandingNavbar() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const hasSession = !isLoading && isAuthenticated && Boolean(user);
-  const panelHref = homePathForRole(user?.role);
+  const panelHref = homePathForUser(user);
 
   useEffect(() => {
     // Fondo sólido al bajar

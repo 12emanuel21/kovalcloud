@@ -2,7 +2,8 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { homePathForRole, isProtectedAppPath, type UserRole } from '@/lib/roles';
+import { isProtectedAppPath, type UserRole } from '@/lib/roles';
+import { homePathForUser } from '@/lib/permissions';
 import { clearSudoToken } from '@/lib/sudo-token';
 
 /** Error del login con el código del backend (ej. TWO_FACTOR_REQUIRED) */
@@ -33,6 +34,9 @@ export interface User {
   /** Módulos del plan de su restaurante (GET /auth/profile); sin dato = todos habilitados */
   features?: Partial<Record<string, boolean>>;
   planTier?: string;
+  /** Permisos efectivos (perfil ∩ plan); ausente en sesiones antiguas hasta refrescar el perfil */
+  permissions?: string[];
+  roleProfile?: { id: string; slug: string; name: string; homePath: string } | null;
 }
 
 /** Restaurante que opera un SUPERADMIN en "Modo Dios" */
@@ -122,8 +126,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(false);
   }, [syncAuth]);
 
-  // El rol guardado puede estar desactualizado (cambio de rol, renombre de roles):
-  // se refresca una vez desde el backend, que es la fuente de verdad.
+  // El rol y los permisos guardados pueden estar desactualizados (o faltar en sesiones antiguas):
+  // se refrescan una vez desde el backend, que es la fuente de verdad.
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
@@ -135,6 +139,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.setItem('koval_user', JSON.stringify(freshUser));
       })
       .catch((status) => {
+        // Fallo de red/servidor con sesión antigua sin permisos: se niega lo restringido (nunca se abre de más)
+        if (!cancelled && status !== 401) setUser((u) => (u && !u.permissions ? { ...u, permissions: [] } : u));
         // Token caducado o usuario eliminado: siempre se cierra la sesión local, pero solo se va al
         // login desde el panel. Un cliente en la carta pública (/menu o subdominio) nunca sale de ella.
         if (!cancelled && status === 401) {
@@ -179,8 +185,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem('koval_token', accessToken);
     localStorage.setItem('koval_user', JSON.stringify(authUser));
 
-    // Cada rol aterriza en su zona: SUPERADMIN -> /admin, KITCHEN -> pedidos, OWNER -> dashboard
-    router.push(homePathForRole(authUser?.role));
+    // Cada usuario aterriza en su pantalla de inicio según su perfil de permisos
+    router.push(homePathForUser(authUser));
   };
 
   const logout = useCallback(() => {

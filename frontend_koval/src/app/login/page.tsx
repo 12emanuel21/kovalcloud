@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { LoginError, useAuth } from '@/context/AuthContext';
-import { homePathForRole } from '@/lib/roles';
+import { homePathForUser } from '@/lib/permissions';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 
 export default function LoginPage() {
@@ -21,9 +21,9 @@ export default function LoginPage() {
   // Si ya está autenticado, redirigir a la zona de su rol
   useEffect(() => {
     if (!isAuthLoading && isAuthenticated) {
-      router.push(homePathForRole(user?.role));
+      router.push(homePathForUser(user));
     }
-  }, [isAuthenticated, isAuthLoading, router, user?.role]);
+  }, [isAuthenticated, isAuthLoading, router, user]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

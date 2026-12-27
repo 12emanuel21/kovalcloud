@@ -5,6 +5,7 @@ import { LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { getPageTitle } from './navigation';
 import { ROLE_LABELS } from '@/lib/roles';
+import { hasPermission } from '@/lib/permissions';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { ChatAlertControls } from '@/components/chats/ChatAlertControls';
 
@@ -26,7 +27,7 @@ export default function TopBar({ onMenuClick }: TopBarProps) {
   const { user, restaurant, logout, impersonatedRestaurant, exitImpersonation } = useAuth();
 
   const email = user?.email ?? '';
-  const roleLabel = user?.role ? ROLE_LABELS[user.role] ?? user.role : '';
+  const roleLabel = user?.roleProfile?.name ?? (user?.role ? ROLE_LABELS[user.role] ?? user.role : '');
   const subtitle = restaurant?.name
     ? `Bienvenido de nuevo · ${restaurant.name}`
     : 'Bienvenido de nuevo';
@@ -75,8 +76,8 @@ export default function TopBar({ onMenuClick }: TopBarProps) {
 
         {/* Derecha: tema, usuario y cerrar sesión */}
         <div className="flex shrink-0 items-center gap-3">
-          {/* Avisos de chats de WhatsApp (sonido y notificación del navegador); la cocina no los recibe */}
-          {user?.role && user.role !== 'KITCHEN' && <ChatAlertControls />}
+          {/* Avisos de chats de WhatsApp (sonido y notificación del navegador); solo quien puede ver chats */}
+          {hasPermission(user, 'chats.view') && <ChatAlertControls />}
           <ThemeToggle />
           <div className="hidden text-right sm:block">
             <p className="max-w-[220px] truncate text-sm font-medium text-gray-800 dark:text-slate-200" title={email}>

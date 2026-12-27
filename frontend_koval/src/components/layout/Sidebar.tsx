@@ -6,7 +6,7 @@ import { ExternalLink, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { getNavItems, isNavItemActive } from './navigation';
 import { usePlanFeatures } from '@/lib/plan-features';
-import { homePathForRole } from '@/lib/roles';
+import { homePathForUser } from '@/lib/permissions';
 import { totalUnread, useChatNotifications } from '@/lib/chat-notifications';
 
 const CHATS_HREF = '/dashboard/chats';
@@ -21,11 +21,11 @@ export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps) {
   const pathname = usePathname();
   const { restaurant, restaurantId, user, isImpersonating } = useAuth();
   const { features } = usePlanFeatures();
-  const navItems = getNavItems(restaurantId, user?.role, features);
+  const navItems = getNavItems(restaurantId, user, features);
   // En Modo Dios el logo lleva al dashboard del local operado, no al panel /admin
-  const homeHref = isImpersonating ? '/dashboard' : homePathForRole(user?.role);
+  const homeHref = isImpersonating ? '/dashboard' : homePathForUser(user);
   const restaurantSlug = restaurant?.slug;
-  // Mensajes de WhatsApp sin leer (los lleva el notificador del panel; la cocina no ve Chats)
+  // Mensajes de WhatsApp sin leer (los lleva el notificador del panel; solo con permiso de chats)
   const { unread } = useChatNotifications();
   const unreadChats = totalUnread(unread);
 

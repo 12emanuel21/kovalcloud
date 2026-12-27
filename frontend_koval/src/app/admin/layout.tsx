@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Building2, Cpu, Inbox, KeyRound, LifeBuoy, Loader2, LogOut, ShieldCheck, Radar, Users } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { SudoProvider } from '@/context/SudoContext';
-import { homePathForRole } from '@/lib/roles';
+import { homePathForUser } from '@/lib/permissions';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
 
 const ADMIN_TABS = [
@@ -50,9 +50,9 @@ function AdminShell({ children }: { children: React.ReactNode }) {
       const synced = syncAuth ? syncAuth() : false;
       if (!synced) router.replace('/login');
     } else if (!isSuperAdmin) {
-      router.replace(homePathForRole(user?.role));
+      router.replace(homePathForUser(user));
     }
-  }, [isAuthenticated, isLoading, isSuperAdmin, router, syncAuth, user?.role]);
+  }, [isAuthenticated, isLoading, isSuperAdmin, router, syncAuth, user]);
 
   if (isLoading || !isAuthenticated || !isSuperAdmin) {
     return (

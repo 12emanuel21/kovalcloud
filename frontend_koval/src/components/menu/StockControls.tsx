@@ -1,5 +1,6 @@
 'use client';
 
+import { usePermission } from '@/hooks/usePermission';
 import React, { useState } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 
@@ -59,6 +60,8 @@ export function StockQuickControls({
   const [error, setError] = useState<string | null>(null);
   const [enabling, setEnabling] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
+  // Ajustar stock exige inventory.manage; sin él no se muestran los controles
+  const canManageStock = usePermission('inventory.manage');
 
   const run = async (body: Parameters<typeof patchStock>[1]) => {
     setBusy(true);
@@ -73,6 +76,8 @@ export function StockQuickControls({
       setBusy(false);
     }
   };
+
+  if (!canManageStock) return null;
 
   if (!item.trackStock) {
     return enabling ? (

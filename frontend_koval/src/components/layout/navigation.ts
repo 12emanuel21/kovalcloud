@@ -1,4 +1,5 @@
 import type { Feature, FeatureMap } from '@/lib/plan-features';
+import { hasPermission, type PermissionKey, type PermissionUser } from '@/lib/permissions';
 import {
   LayoutDashboard,
   SquareMenu,
@@ -21,40 +22,43 @@ export interface NavItem {
   external?: boolean;
   /** Módulo del plan: sin él, la sección no aparece */
   feature?: Feature;
+  /** Permiso del perfil requerido para ver la sección */
+  permission: PermissionKey;
 }
-
-/** Secciones visibles para el personal de cocina (el backend además les bloquea el resto) */
-const KITCHEN_NAV_HREFS = ['/dashboard/orders', '/kitchen'];
 
 /**
  * Navegación principal del dashboard. Fuente única para Sidebar y TopBar.
  * `restaurantId` se usa para construir rutas que dependen del tenant (KDS).
- * Con `role` = KITCHEN solo quedan Pedidos y el Monitor KDS (sin Vista General ni Ajustes).
+ * Cada ítem queda si el usuario tiene su permiso Y el plan del local incluye su módulo.
  */
-export function getNavItems(restaurantId?: string, role?: string, features?: Partial<FeatureMap>): NavItem[] {
-  // Módulos fuera del plan del local: la sección no se muestra
-  const items = getAllNavItems(restaurantId).filter((item) => !item.feature || features?.[item.feature] !== false);
-  if (role !== 'KITCHEN') return items;
-  return items.filter((item) => KITCHEN_NAV_HREFS.some((href) => item.href.startsWith(href)));
+export function getNavItems(
+  restaurantId: string | undefined,
+  user: PermissionUser | null | undefined,
+  features?: Partial<FeatureMap>,
+): NavItem[] {
+  return getAllNavItems(restaurantId).filter(
+    (item) => hasPermission(user, item.permission) && (!item.feature || features?.[item.feature] !== false),
+  );
 }
 
-function getAllNavItems(restaurantId?: string): NavItem[] {
+export function getAllNavItems(restaurantId?: string): NavItem[] {
   return [
-    { label: 'Vista General', href: '/dashboard', icon: LayoutDashboard },
-    { label: 'Gestión de Menú', href: '/dashboard/menu', icon: SquareMenu },
-    { label: 'Pedidos', href: '/dashboard/orders', icon: ShoppingBag },
-    { label: 'Chats', href: '/dashboard/chats', icon: MessagesSquare },
-    { label: 'Reservas', href: '/dashboard/reservations', icon: CalendarDays, feature: 'reservations' },
-    { label: 'Códigos QR', href: '/dashboard/qr', icon: QrCode },
+    { label: 'Vista General', href: '/dashboard', icon: LayoutDashboard, permission: 'dashboard.view' },
+    { label: 'Gestión de Menú', href: '/dashboard/menu', icon: SquareMenu, permission: 'menu.view' },
+    { label: 'Pedidos', href: '/dashboard/orders', icon: ShoppingBag, permission: 'orders.view' },
+    { label: 'Chats', href: '/dashboard/chats', icon: MessagesSquare, permission: 'chats.view' },
+    { label: 'Reservas', href: '/dashboard/reservations', icon: CalendarDays, feature: 'reservations', permission: 'reservations.manage' },
+    { label: 'Códigos QR', href: '/dashboard/qr', icon: QrCode, permission: 'qr.manage' },
     {
       label: 'Monitor KDS',
       href: restaurantId ? `/kitchen/${restaurantId}` : '/kitchen/',
       icon: MonitorPlay,
       external: true,
+      permission: 'kds.view',
     },
-    { label: 'WhatsApp API', href: '/dashboard/whatsapp', icon: MessageSquare },
-    { label: 'Ajustes', href: '/dashboard/settings', icon: Settings },
-    { label: 'Soporte', href: '/dashboard/support', icon: LifeBuoy },
+    { label: 'WhatsApp API', href: '/dashboard/whatsapp', icon: MessageSquare, permission: 'whatsapp.manage' },
+    { label: 'Ajustes', href: '/dashboard/settings', icon: Settings, permission: 'settings.edit' },
+    { label: 'Soporte', href: '/dashboard/support', icon: LifeBuoy, permission: 'support.use' },
   ];
 }
 
@@ -69,6 +73,6 @@ export function isNavItemActive(pathname: string, href: string): boolean {
 
 /** Título de la sección actual, para la barra superior */
 export function getPageTitle(pathname: string): string {
-  const match = getNavItems().find((item) => !item.external && isNavItemActive(pathname, item.href));
+  const match = getAllNavItems().find((item) => !item.external && isNavItemActive(pathname, item.href));
   return match?.label ?? 'Dashboard';
 }

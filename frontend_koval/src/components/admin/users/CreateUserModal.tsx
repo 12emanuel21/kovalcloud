@@ -80,7 +80,7 @@ export default function CreateUserModal({ restaurants, profiles, onSubmit, onClo
   }
 
   return (
-    <ModalShell title="Nuevo usuario" subtitle="Dueño o cocina de un restaurante" onClose={onClose} busy={saving}>
+    <ModalShell title="Nuevo usuario" subtitle="Asigna restaurante y perfil de permisos" onClose={onClose} busy={saving}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4 px-5 py-5 sm:px-6">
         <div>
           <label htmlFor="cu-restaurant" className={labelClass}>Restaurante</label>

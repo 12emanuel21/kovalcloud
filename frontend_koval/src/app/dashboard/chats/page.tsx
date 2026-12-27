@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bot, Headset, Loader2, MessagesSquare, RefreshCw, Send, User } from 'lucide-react';
+import { ArrowLeft, Bot, Headset, Loader2, MessagesSquare, RefreshCw, User } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { usePermission } from '@/hooks/usePermission';
+import { ChatComposer } from '@/components/chats/ChatComposer';
 import { RESTAURANT_TIMEZONE } from '@/lib/business-hours';
 import { ChatMediaAttachment, stripMediaLabel, type ChatMediaType } from '@/components/chats/ChatMedia';
 import { formatCustomerPhone } from '@/lib/customer-phone';
@@ -58,8 +60,6 @@ interface ConversationStatus {
   outsideMetaWindow: boolean;
 }
 
-const MAX_MESSAGE_LENGTH = 4096;
-
 interface ChatMessage {
   id: string;
   role: string;
@@ -107,6 +107,7 @@ const formatBubbleTime = (iso: string) =>
  */
 export default function ChatsPage() {
   const { restaurantId, token } = useAuth();
+  const canReply = usePermission('chats.reply');
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -497,10 +498,12 @@ export default function ChatsPage() {
                   <button
                     type="button"
                     onClick={toggleBot}
-                    disabled={togglingBot}
+                    disabled={togglingBot || !canReply}
                     aria-pressed={status.botPaused}
                     title={
-                      status.botPaused
+                      !canReply
+                        ? 'Tu perfil no puede responder chats'
+                        : status.botPaused
                         ? `Clic para reactivar el bot${status.resumesAt ? ` (se reactiva solo ${formatBubbleTime(status.resumesAt)})` : ''}`
                         : 'Clic para pausar el bot y atender tú este chat'
                     }
@@ -614,51 +617,15 @@ export default function ChatsPage() {
                 <div ref={bottomRef} />
               </div>
 
-              {/* Barra de escritura: envío manual por WhatsApp (pausa el bot de este chat) */}
-              <form onSubmit={sendMessage} className="space-y-2 border-t border-slate-800 bg-slate-900 px-3 py-3">
-                {status?.outsideMetaWindow && (
-                  <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300">
-                    El cliente no escribe hace más de 24 h: Meta solo permite plantillas aprobadas y el mensaje puede ser rechazado.
-                  </p>
-                )}
-                {sendError && (
-                  <p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300">
-                    {sendError}
-                  </p>
-                )}
-                <div className="flex items-end gap-2">
-                  <textarea
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      // Enter envía; Shift+Enter, salto de línea
-                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        sendMessage();
-                      }
-                    }}
-                    rows={1}
-                    maxLength={MAX_MESSAGE_LENGTH}
-                    placeholder="Escribe un mensaje al cliente..."
-                    aria-label="Mensaje para el cliente"
-                    disabled={sending}
-                    className="max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition [field-sizing:content] focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 disabled:opacity-60"
-                  />
-                  <button
-                    type="submit"
-                    disabled={sending || !draft.trim()}
-                    className="inline-flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white transition hover:bg-emerald-500 disabled:opacity-50"
-                  >
-                    {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                    <span className="hidden sm:inline">Enviar</span>
-                  </button>
-                </div>
-                <p className="text-[10px] text-slate-500">
-                  {status?.botPaused
-                    ? 'El bot no responderá en este chat mientras lo atiendas (se reactiva solo tras 12 h sin mensajes tuyos).'
-                    : 'Al enviar, el bot se pausa en este chat para no interrumpirte.'}
-                </p>
-              </form>
+              <ChatComposer
+                draft={draft}
+                onDraftChange={setDraft}
+                sending={sending}
+                sendError={sendError}
+                outsideMetaWindow={Boolean(status?.outsideMetaWindow)}
+                botPaused={Boolean(status?.botPaused)}
+                onSend={sendMessage}
+              />
             </>
           )}
         </section>

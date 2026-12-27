@@ -2,12 +2,13 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { hasPermission } from '@/lib/permissions';
 import { usePlanFeatures } from '@/lib/plan-features';
 import { ExportOrdersButton } from '@/components/orders/ExportOrdersButton';
 import { ShiftExtensionPanel } from '@/components/orders/ShiftExtensionPanel';
 import { io, Socket } from 'socket.io-client';
-import PrepareActions from '@/components/orders/PrepareActions';
-import DeliveryFeeActions, {
+import OrderCardActions from '@/components/orders/OrderCardActions';
+import {
   DEFAULT_DELIVERY_FEE_PRESETS,
   formatDeliveryFee,
   type DeliveryFeeBranch,
@@ -177,7 +178,7 @@ export default function OrdersPage() {
   // La cocina imprime la comanda (sin importes); el comprobante PDF es del panel del dueño
   // Comanda y comprobante PDF: módulo del plan (el PDF además solo para el panel del dueño)
   const documentsEnabled = usePlanFeatures().has('pdfTickets');
-  const canDownloadPdf = user?.role !== 'KITCHEN';
+  const canDownloadPdf = hasPermission(user, 'orders.manage');
   const [pdfError, setPdfError] = useState<{ orderId: string; text: string } | null>(null);
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -675,86 +676,22 @@ export default function OrdersPage() {
           </div>
         </div>
 
-        {/* Botones de Acción Condicionales */}
-        <div className="pt-2 border-t border-slate-700/70">
-          {/* Domicilio: el local lo define aquí (botones rápidos) antes de mandar a cocina */}
-          {showFeeActions && (
-            <div className="mb-3 space-y-2 rounded-lg border border-amber-400/40 bg-amber-400/5 p-2.5">
-              <p className="text-xs font-bold text-amber-300">🛵 ¿Cuánto vale el domicilio?</p>
-              <DeliveryFeeActions
-                presets={feeOptions.presets}
-                branches={feeOptions.branches}
-                currentBranchId={order.branchId}
-                busy={isUpdating}
-                onSubmit={(fee, branchId) => handleSetDeliveryFee(order.id, fee, branchId)}
-                onCancel={feePending ? undefined : () => setEditingFeeOrderId(null)}
-              />
-              {feeError?.orderId === order.id && (
-                <p role="alert" className="text-xs text-rose-300">
-                  {feeError.text}
-                </p>
-              )}
-            </div>
-          )}
-          {isDeliveryOrder && order.status === 'PENDING' && !showFeeActions && (
-            <button
-              type="button"
-              onClick={() => setEditingFeeOrderId(order.id)}
-              className="mb-2 min-h-11 w-full rounded-lg border border-slate-700 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white"
-            >
-              Cambiar valor del domicilio
-            </button>
-          )}
-          {order.status === 'PENDING' && (
-            <PrepareActions
-              busy={isUpdating}
-              onPrepare={(minutes) => handleUpdateStatus(order.id, 'PREPARING', minutes)}
-              onReject={() => handleUpdateStatus(order.id, 'CANCELLED')}
-            />
-          )}
-
-          {order.status === 'PREPARING' && (
-            <button
-              type="button"
-              disabled={isUpdating}
-              onClick={() =>
-                order.orderType === 'DELIVERY' ? setDispatchOrder(order) : handleUpdateStatus(order.id, 'DELIVERED')
-              }
-              className="w-full min-h-11 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold px-4 rounded-lg text-sm transition shadow-md shadow-emerald-900/40 flex items-center justify-center gap-2 cursor-pointer active:scale-98"
-            >
-              {isUpdating ? (
-                <>
-                  <svg className="animate-spin h-3.5 w-3.5 text-white" viewBox="0 0 24 24" fill="none">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                  </svg>
-                  <span>Despachando...</span>
-                </>
-              ) : (
-                <>
-                  <span>🛵 Despachar Pedido</span>
-                </>
-              )}
-            </button>
-          )}
-
-          {(order.status === 'DELIVERED' || (order.status as string) === 'READY') && (
-            <div className="space-y-2">
-              <div className="w-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-bold py-2 px-3 rounded-lg text-xs text-center flex items-center justify-center gap-1.5">
-                <span>{order.driverName ? `✓ En camino con ${order.driverName}` : '✓ Pedido Despachado'}</span>
-              </div>
-              <button
-                type="button"
-                disabled={isUpdating}
-                onClick={() => handleArchive(order.id)}
-                title="Saca el pedido del tablero. Sigue en el historial y en el reporte de Excel."
-                className="w-full min-h-11 border border-slate-600 hover:border-slate-400 hover:bg-slate-800 disabled:opacity-50 text-slate-200 font-bold px-3 rounded-lg text-sm transition flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                {isUpdating ? 'Archivando...' : '📦 Entregado / Archivar'}
-              </button>
-            </div>
-          )}
-        </div>
+        <OrderCardActions
+          order={order}
+          busy={isUpdating}
+          feePending={feePending}
+          showFeeActions={showFeeActions}
+          feeOptions={feeOptions}
+          feeError={feeError}
+          onEditFee={() => setEditingFeeOrderId(order.id)}
+          onCancelEditFee={() => setEditingFeeOrderId(null)}
+          onSetFee={(fee, branchId) => handleSetDeliveryFee(order.id, fee, branchId)}
+          onPrepare={(minutes) => handleUpdateStatus(order.id, 'PREPARING', minutes)}
+          onReject={() => handleUpdateStatus(order.id, 'CANCELLED')}
+          onDeliver={() => handleUpdateStatus(order.id, 'DELIVERED')}
+          onOpenDispatch={() => setDispatchOrder(order)}
+          onArchive={() => handleArchive(order.id)}
+        />
 
         {/* Comanda térmica y comprobante interno (no son factura electrónica) */}
         {documentsEnabled && (

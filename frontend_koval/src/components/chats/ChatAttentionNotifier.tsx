@@ -1,5 +1,6 @@
 'use client';
 
+import { hasPermission } from '@/lib/permissions';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { io } from 'socket.io-client';
@@ -70,7 +71,7 @@ export function ChatAttentionNotifier() {
   const [alert, setAlert] = useState<ChatAttentionAlert | null>(null);
   const [stockAlert, setStockAlert] = useState<StockAlert | null>(null);
   const [messageToasts, setMessageToasts] = useState<MessageToast[]>([]);
-  const enabled = Boolean(restaurantId && token) && user?.role !== 'KITCHEN';
+  const enabled = Boolean(restaurantId && token) && hasPermission(user, 'chats.view');
   const { unread } = useChatNotifications();
   const unreadCount = enabled ? totalUnread(unread) : 0;
 

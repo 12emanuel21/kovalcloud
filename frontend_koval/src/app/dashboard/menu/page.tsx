@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { usePlanFeatures } from '@/lib/plan-features';
 import { Camera, ImageIcon, Search, Sparkles, X } from 'lucide-react';
+import { usePermission } from '@/hooks/usePermission';
+import { MenuItemActions, CategoryDeleteButton, NO_EDIT } from '@/components/menu/MenuItemActions';
 import MenuImportModal from '@/components/menu/MenuImportModal';
 import { OfferFields, compareAtPriceError } from '@/components/menu/OfferFields';
 import { DEFAULT_LOW_STOCK_THRESHOLD, StockFormFields, StockQuickControls, stockFormError, type StockFields } from '@/components/menu/StockControls';
@@ -75,6 +77,7 @@ const loadErrorMessage = (err: unknown) =>
   err instanceof Error ? err.message : 'No se pudo conectar con el servidor NestJS';
 
 export default function MenuManagementPage() {
+  const canEdit = usePermission('menu.edit');
   const router = useRouter();
   const { restaurantId, token } = useAuth();
   // Stock diario: solo si el plan del local lo incluye
@@ -699,6 +702,8 @@ export default function MenuManagementPage() {
           <button
             type="button"
             onClick={() => setImportOpen(true)}
+            disabled={!canEdit}
+            title={canEdit ? undefined : NO_EDIT}
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 text-emerald-400 text-xs font-semibold transition"
           >
             <Sparkles className="h-4 w-4" />
@@ -838,7 +843,7 @@ export default function MenuManagementPage() {
       {/* Sección Principal de 2 Columnas */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Columna Izquierda: Formularios */}
-        <div className="lg:col-span-5 space-y-6">
+        <fieldset disabled={!canEdit} className="lg:col-span-5 min-w-0 space-y-6 border-0 p-0 m-0" title={canEdit ? undefined : NO_EDIT}>
           {/* Formulario 1: Crear Categoría */}
           <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl relative backdrop-blur-sm">
             <div className="flex items-center gap-3 mb-5">
@@ -1088,7 +1093,7 @@ export default function MenuManagementPage() {
               </form>
             )}
           </div>
-        </div>
+        </fieldset>
 
         {/* Columna Derecha: Vista del Menú y Categorías */}
         <div className="lg:col-span-7 space-y-6">
@@ -1263,36 +1268,11 @@ export default function MenuManagementPage() {
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={deletingCatId === category.id}
+                    <CategoryDeleteButton
+                      deleting={deletingCatId === category.id}
                       // La categoría original: el aviso debe contar todos sus platos, no solo los filtrados
-                      onClick={() => handleDeleteCategory(category.source)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition disabled:opacity-50"
-                      title="Eliminar categoría"
-                    >
-                      {deletingCatId === category.id ? (
-                        <svg className="animate-spin h-4 w-4 text-rose-400" viewBox="0 0 24 24" fill="none">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                        </svg>
-                      ) : (
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          className="h-4 w-4"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M3 6h18" />
-                          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                        </svg>
-                      )}
-                    </button>
+                      onDelete={() => handleDeleteCategory(category.source)}
+                    />
                   </div>
 
                   {/* Listado de Platos */}
@@ -1325,7 +1305,7 @@ export default function MenuManagementPage() {
                             <button
                               type="button"
                               onClick={() => openImagePicker(item)}
-                              disabled={isUploadingImage}
+                              disabled={isUploadingImage || !canEdit}
                               className="group relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-slate-800 bg-slate-900 disabled:cursor-wait"
                               title={item.imageUrl ? 'Cambiar foto' : 'Subir foto'}
                               aria-label={item.imageUrl ? `Cambiar foto de ${item.name}` : `Subir foto de ${item.name}`}
@@ -1412,72 +1392,14 @@ export default function MenuManagementPage() {
                                 </span>
                               </span>
 
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => openImagePicker(item)}
-                                  disabled={isUploadingImage}
-                                  className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 transition disabled:opacity-50"
-                                  title={item.imageUrl ? 'Cambiar foto' : 'Subir foto'}
-                                >
-                                  {isUploadingImage ? (
-                                    <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                                  ) : (
-                                    <Camera className="h-3.5 w-3.5" />
-                                  )}
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => openEditModal(item)}
-                                  className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 transition"
-                                  title="Editar plato"
-                                >
-                                  <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    className="h-3.5 w-3.5"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                  >
-                                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                                    <path d="m15 5 4 4" />
-                                  </svg>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => handleDeleteItem(item)}
-                                  className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/10 text-slate-400 hover:text-rose-400 border border-slate-800 transition disabled:opacity-50"
-                                  title="Eliminar plato"
-                                >
-                                  {isDeleting ? (
-                                    <svg className="animate-spin h-3.5 w-3.5 text-rose-400" viewBox="0 0 24 24" fill="none">
-                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                                    </svg>
-                                  ) : (
-                                    <svg
-                                      xmlns="http://www.w3.org/2000/svg"
-                                      className="h-3.5 w-3.5"
-                                      viewBox="0 0 24 24"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      strokeWidth="2"
-                                      strokeLinecap="round"
-                                      strokeLinejoin="round"
-                                    >
-                                      <path d="M3 6h18" />
-                                      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                                      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                                    </svg>
-                                  )}
-                                </button>
-                              </div>
+                              <MenuItemActions
+                                imageUrl={item.imageUrl}
+                                uploadingImage={isUploadingImage}
+                                deleting={isDeleting}
+                                onPickImage={() => openImagePicker(item)}
+                                onEdit={() => openEditModal(item)}
+                                onDelete={() => handleDeleteItem(item)}
+                              />
                             </div>
                           </article>
                         );

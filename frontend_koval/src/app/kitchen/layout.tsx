@@ -1,4 +1,5 @@
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import { KitchenGuard } from './KitchenGuard';
 
 /**
  * Monitor de Cocina (KDS): fuera del layout del dashboard, pero con el mismo tema claro/oscuro.
@@ -7,7 +8,9 @@ import { ThemeProvider } from '@/components/theme/ThemeProvider';
 export default function KitchenLayout({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
-      <div className="koval-dashboard">{children}</div>
+      <div className="koval-dashboard">
+        <KitchenGuard>{children}</KitchenGuard>
+      </div>
     </ThemeProvider>
   );
 }
