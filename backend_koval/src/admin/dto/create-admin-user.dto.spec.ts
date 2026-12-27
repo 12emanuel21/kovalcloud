@@ -75,3 +75,12 @@ describe('CreateAdminUserDto', () => {
     expect((await check({ restaurantId: null })).props).toContain('restaurantId');
   });
 });
+
+describe('CreateAdminUserDto: roleProfileId', () => {
+  it('roleProfileId reemplaza a role; sin ninguno falla; UUID inválido falla', async () => {
+    expect((await check({ roleProfileId: UUID }, ['role'])).errors).toHaveLength(0);
+    expect((await check({}, ['role'])).props).toContain('role');
+    expect((await check({ roleProfileId: 'x' })).props).toContain('roleProfileId');
+    expect((await check({ roleProfileId: UUID, role: 'SUPERADMIN' })).props).toContain('role');
+  });
+});

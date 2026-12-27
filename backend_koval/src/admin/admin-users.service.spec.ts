@@ -85,7 +85,7 @@ describe('AdminUsersService', () => {
 
   it('update: KITCHEN -> OWNER limpia la sede y cierra sesiones', async () => {
     await service.update('sa-1', 'u-1', { role: Role.OWNER }, sudo);
-    expect(prisma.user.update.mock.calls[0][0].data).toEqual({ role: Role.OWNER, branchId: null });
+    expect(prisma.user.update.mock.calls[0][0].data).toEqual({ role: Role.OWNER, roleProfileId: expect.any(String), branchId: null }); // perfil admin del sistema
     expect(gateway.disconnectUser).toHaveBeenCalledWith('u-1', expect.stringContaining('rol'));
   });
 
@@ -108,5 +108,47 @@ describe('AdminUsersService', () => {
     expect(await bcrypt.compare('temporal123', data.password)).toBe(true);
     expect(data.passwordChangedAt).toBeInstanceOf(Date);
     expect(gateway.disconnectUser).toHaveBeenCalledWith('u-1', expect.any(String));
+  });
+});
+
+describe('AdminUsersService: perfiles (roleProfileId)', () => {
+  const sudo = { user: { id: 'sa-1', isTwoFactorEnabled: false } } as any;
+  let prisma: any;
+  let gateway: { disconnectUser: jest.Mock; moveUserToBranch: jest.Mock };
+  let service: AdminUsersService;
+  const UUID = '11111111-1111-4111-8111-111111111111';
+
+  beforeEach(() => {
+    prisma = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: 't', email: 't@x.co', role: 'KITCHEN', isActive: true, restaurantId: 'r-1' }),
+        update: jest.fn().mockResolvedValue({ id: 't' }),
+      },
+      roleProfile: { findUnique: jest.fn().mockResolvedValue({ id: UUID, baseRole: 'KITCHEN' }) },
+    };
+    gateway = { disconnectUser: jest.fn(), moveUserToBranch: jest.fn() };
+    service = new AdminUsersService(prisma, gateway as any, { assertSudo: jest.fn() } as any);
+  });
+
+  it('mismo baseRole: asigna el perfil sin desconectar sockets', async () => {
+    await service.update('sa-1', 't', { roleProfileId: UUID } as any, sudo);
+    expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ role: 'KITCHEN', roleProfileId: UUID });
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
+  });
+
+  it('cambia el baseRole: desconecta al usuario', async () => {
+    prisma.roleProfile.findUnique.mockResolvedValue({ id: UUID, baseRole: 'OWNER' });
+    await service.update('sa-1', 't', { roleProfileId: UUID } as any, sudo);
+    expect(gateway.disconnectUser).toHaveBeenCalledWith('t', expect.any(String));
+  });
+
+  it('role incoherente con el perfil: 400 sin escribir', async () => {
+    await expect(service.update('sa-1', 't', { roleProfileId: UUID, role: 'OWNER' } as any, sudo)).rejects.toThrow('no coincide');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('perfil con baseRole OWNER no admite sede', async () => {
+    prisma.roleProfile.findUnique.mockResolvedValue({ id: UUID, baseRole: 'OWNER' });
+    await expect(service.update('sa-1', 't', { roleProfileId: UUID, branchId: UUID } as any, sudo)).rejects.toThrow('sede');
   });
 });

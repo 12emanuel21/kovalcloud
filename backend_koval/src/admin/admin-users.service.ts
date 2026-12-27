@@ -7,6 +7,7 @@ import { TwoFactorAuthService, type SudoCredentials } from '../auth/two-factor-a
 import type { ListAdminUsersQuery } from './dto/list-admin-users.query';
 import type { CreateAdminUserDto } from './dto/create-admin-user.dto';
 import type { UpdateAdminUserDto } from './dto/update-admin-user.dto';
+import { resolveProfileAssignment } from './admin-user-profile';
 
 const BCRYPT_ROUNDS = 10;
 
@@ -21,6 +22,7 @@ const adminUserSelect = {
   createdAt: true,
   restaurant: { select: { id: true, name: true, slug: true } },
   branch: { select: { id: true, name: true } },
+  roleProfile: { select: { id: true, slug: true, name: true, homePath: true } },
 } as const;
 
 /** Gestión global de usuarios para el SuperAdmin */
@@ -65,7 +67,9 @@ export class AdminUsersService {
     if (sudo.user.isTwoFactorEnabled) await this.twoFactorAuth.assertSudo(sudo);
     const restaurant = await this.prisma.restaurant.findUnique({ where: { id: dto.restaurantId }, select: { id: true } });
     if (!restaurant) throw new NotFoundException('Restaurante no encontrado');
-    if (dto.branchId && dto.role !== Role.KITCHEN) {
+    const assign = await resolveProfileAssignment(this.prisma, dto);
+    if (!assign) throw new BadRequestException('Indica el rol o el perfil del usuario');
+    if (dto.branchId && assign.role !== Role.KITCHEN) {
       throw new BadRequestException('Solo las cuentas de cocina pueden tener sede');
     }
     if (dto.branchId) await this.assertActiveBranch(dto.branchId, restaurant.id);
@@ -78,7 +82,8 @@ export class AdminUsersService {
           name: dto.name,
           email: dto.email,
           password: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
-          role: dto.role as Role,
+          role: assign.role,
+          ...(assign.roleProfileId && { roleProfileId: assign.roleProfileId }),
           isActive: true,
           restaurantId: restaurant.id,
           ...(dto.branchId && { branchId: dto.branchId }),
@@ -110,7 +115,8 @@ export class AdminUsersService {
     if (dto.role === Role.SUPERADMIN) {
       throw new BadRequestException('Este endpoint no puede asignar el rol SUPERADMIN');
     }
-    if (dto.role !== undefined && (isSuper || !target.restaurantId)) {
+    const assign = await resolveProfileAssignment(this.prisma, dto, target);
+    if (assign !== undefined && (isSuper || !target.restaurantId)) {
       if (target.id === actorId) throw new BadRequestException('No puedes cambiar tu propio rol');
       throw new BadRequestException('No se puede cambiar el rol de un SUPERADMIN');
     }
@@ -118,7 +124,7 @@ export class AdminUsersService {
       if (target.id === actorId) throw new BadRequestException('No puedes desactivar tu propia cuenta');
     }
 
-    const finalRole = dto.role ?? target.role;
+    const finalRole = assign?.role ?? target.role;
     if (dto.branchId && (finalRole !== Role.KITCHEN || !target.restaurantId)) {
       throw new BadRequestException('Solo las cuentas de cocina pueden tener sede');
     }
@@ -128,13 +134,14 @@ export class AdminUsersService {
       if (taken) throw new ConflictException('El email ya está registrado por otro usuario');
     }
 
-    const roleChanged = dto.role !== undefined && dto.role !== target.role;
+    const roleChanged = assign !== undefined && assign.role !== target.role;
     // Un OWNER no tiene sede de cocina
     const branchId = roleChanged && finalRole === Role.OWNER ? null : dto.branchId;
     const data: Prisma.UserUncheckedUpdateInput = {
       ...(dto.name !== undefined && { name: dto.name }),
       ...(dto.email !== undefined && { email: dto.email }),
-      ...(dto.role !== undefined && { role: dto.role }),
+      ...(assign && { role: assign.role }),
+      ...(assign?.roleProfileId && { roleProfileId: assign.roleProfileId }),
       ...(dto.isActive !== undefined && { isActive: dto.isActive }),
       ...(branchId !== undefined && { branchId }),
     };

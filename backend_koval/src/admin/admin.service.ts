@@ -7,6 +7,7 @@ import { CreateTenantDto } from './dto/create-tenant.dto';
 import { UpdateOwnerDto } from './dto/update-owner.dto';
 import { OrdersGateway } from '../orders/orders.gateway';
 import { TwoFactorAuthService, type SudoCredentials } from '../auth/two-factor-auth.service';
+import { defaultProfileIdForRole } from '../permissions/system-profiles';
 import { buildAiUsageReport, type AiUsageReport } from './ai-usage-report';
 import { usdCopRate } from '../ai/ai-pricing';
 import { localDateOf, localDateTime } from '../reservations/reservation-engine';
@@ -161,6 +162,7 @@ export class AdminService {
             email: dto.ownerEmail,
             password: hashedPassword,
             role: Role.OWNER,
+            roleProfileId: defaultProfileIdForRole(Role.OWNER),
             restaurantId: restaurant.id,
           },
           select: userSelect,

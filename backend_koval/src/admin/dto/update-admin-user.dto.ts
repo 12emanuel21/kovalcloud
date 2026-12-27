@@ -23,6 +23,11 @@ export class UpdateAdminUserDto {
   @IsEnum(Role)
   role?: Role;
 
+  // Perfil de permisos; fija el rol del usuario. null no es válido
+  @ValidateIf((_, v) => v !== undefined)
+  @IsUUID()
+  roleProfileId?: string;
+
   // UUID de la sede del KDS, o null para quitarla
   @IsOptional()
   @IsUUID()

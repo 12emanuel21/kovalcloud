@@ -18,8 +18,15 @@ export class CreateAdminUserDto {
   @MaxLength(72) // límite de bcrypt
   password!: string;
 
+  // Obligatorio salvo que llegue roleProfileId (entonces el rol sale del perfil)
+  @ValidateIf((o: CreateAdminUserDto) => o.roleProfileId === undefined || o.role !== undefined)
   @IsIn(['OWNER', 'KITCHEN'], { message: 'Este endpoint no puede crear SuperAdmin' })
-  role!: 'OWNER' | 'KITCHEN';
+  role?: 'OWNER' | 'KITCHEN';
+
+  // Perfil de permisos; fija el rol del usuario
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID()
+  roleProfileId?: string;
 
   @IsUUID()
   restaurantId!: string;

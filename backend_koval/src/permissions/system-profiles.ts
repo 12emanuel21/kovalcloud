@@ -56,3 +56,9 @@ export const systemProfileBySlug = (slug: string) => SYSTEM_PROFILES.find((p) =>
 /** Perfil del sistema que corresponde a un rol cuando el usuario no tiene perfil asignado */
 export const defaultProfileSlugForRole = (role: Role): string | null =>
   role === Role.OWNER ? 'admin' : role === Role.KITCHEN ? 'cocina' : null;
+
+/** Id fijo del perfil del sistema equivalente a un rol (el mismo que inserta la migración) */
+export const defaultProfileIdForRole = (role: Role): string | null => {
+  const slug = defaultProfileSlugForRole(role);
+  return (slug && systemProfileBySlug(slug)?.id) || null;
+};

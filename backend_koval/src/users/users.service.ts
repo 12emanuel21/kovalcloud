@@ -13,6 +13,7 @@ import { resolveTenantFilter, type TenantUser } from '../auth/tenant-access';
 import { TwoFactorAuthService } from '../auth/two-factor-auth.service';
 import { AuthService } from '../auth/auth.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
+import { defaultProfileIdForRole } from '../permissions/system-profiles';
 import { assertBranchOf } from '../branches/branch-ownership';
 
 type Manager = TenantUser & { id: string; isTwoFactorEnabled?: boolean };
@@ -80,6 +81,7 @@ export class UsersService {
         email,
         password: await bcrypt.hash(dto.password, 10),
         role: Role.KITCHEN,
+        roleProfileId: defaultProfileIdForRole(Role.KITCHEN),
         restaurantId,
         ...(dto.branchId ? { branchId: dto.branchId } : {}),
       },
