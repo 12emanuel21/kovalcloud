@@ -66,7 +66,7 @@ describe('AdminUsersService.create con perfiles', () => {
 
 describe('AdminUsersService.update con perfiles: sockets y respuesta', () => {
   let prisma: any;
-  let gateway: { disconnectUser: jest.Mock; moveUserToBranch: jest.Mock };
+  let gateway: { disconnectUser: jest.Mock; moveUserToBranch: jest.Mock; refreshUserRooms: jest.Mock };
   let service: AdminUsersService;
 
   beforeEach(() => {
@@ -77,7 +77,7 @@ describe('AdminUsersService.update con perfiles: sockets y respuesta', () => {
       },
       roleProfile: { findUnique: jest.fn().mockResolvedValue({ id: CUSTOM, baseRole: 'OWNER' }) },
     };
-    gateway = { disconnectUser: jest.fn(), moveUserToBranch: jest.fn() };
+    gateway = { disconnectUser: jest.fn(), moveUserToBranch: jest.fn(), refreshUserRooms: jest.fn() };
     service = new AdminUsersService(prisma, gateway as any, { assertSudo: jest.fn() } as any);
   });
 
@@ -87,10 +87,11 @@ describe('AdminUsersService.update con perfiles: sockets y respuesta', () => {
     expect(gateway.disconnectUser).toHaveBeenCalledTimes(1);
   });
 
-  it('mismo baseRole, otro perfil: desconecta para recargar permisos y salas; no mueve sede', async () => {
+  it('mismo baseRole, otro perfil: recalcula salas sin cerrar sesión; no mueve sede', async () => {
     prisma.roleProfile.findUnique.mockResolvedValue({ id: CUSTOM, baseRole: 'KITCHEN' });
     await service.update('sa-1', 't', { roleProfileId: CUSTOM } as any, sudo);
-    expect(gateway.disconnectUser).toHaveBeenCalledTimes(1);
+    expect(gateway.refreshUserRooms).toHaveBeenCalledWith(['t']);
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
     expect(gateway.moveUserToBranch).not.toHaveBeenCalled();
   });
 

@@ -112,8 +112,8 @@ export class SuperadminService {
       select: { id: true, planTier: true, enabledFeatures: true },
     });
     const features = resolveFeatures(updated);
-    // Las salas del socket dependen del plan: se cierran las conexiones para que reentren recalculadas
-    this.gateway.disconnectRestaurant(restaurantId);
+    // Las salas del socket dependen del plan: se recalculan en caliente, sin cerrar la sesión
+    await this.gateway.refreshRestaurantRooms(restaurantId);
     let stockItemsReleased = 0;
     if (before.stockTracking && !features.stockTracking) {
       ({ count: stockItemsReleased } = await this.prisma.menuItem.updateMany({ where: { restaurantId, trackStock: true }, data: { trackStock: false } }));

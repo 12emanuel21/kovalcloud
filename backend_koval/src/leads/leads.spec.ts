@@ -204,10 +204,10 @@ describe('Interesados (leads) de la landing', () => {
         supportTicket: { count: jest.fn().mockResolvedValue(0) },
       };
       const prisma = { ...base, ...prismaMock() };
-      const cc = await new SuperadminService(prisma as never, { disconnectRestaurant: jest.fn() } as never).commandCenter(new Date('2026-12-05T15:00:00Z'));
+      const cc = await new SuperadminService(prisma as never, { refreshRestaurantRooms: jest.fn() } as never).commandCenter(new Date('2026-12-05T15:00:00Z'));
       expect(cc.newLeadsCount).toBe(3);
       expect(prisma.commercialLead.count).toHaveBeenCalledWith({ where: { status: 'NEW' } });
-      const without = await new SuperadminService(base as never, { disconnectRestaurant: jest.fn() } as never).commandCenter(new Date('2026-12-05T15:00:00Z'));
+      const without = await new SuperadminService(base as never, { refreshRestaurantRooms: jest.fn() } as never).commandCenter(new Date('2026-12-05T15:00:00Z'));
       expect(without.newLeadsCount).toBe(0);
     });
   });

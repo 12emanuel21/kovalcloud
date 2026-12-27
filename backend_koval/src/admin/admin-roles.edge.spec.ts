@@ -54,7 +54,7 @@ describe('AdminRolesService: bordes', () => {
   let twoFactor: { assertSudo: jest.Mock };
   let service: AdminRolesService;
 
-  let gateway: { disconnectUser: jest.Mock };
+  let gateway: { disconnectUser: jest.Mock; refreshUserRooms: jest.Mock };
 
   beforeEach(() => {
     prisma = {
@@ -67,7 +67,7 @@ describe('AdminRolesService: bordes', () => {
       },
       user: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]) },
     };
-    gateway = { disconnectUser: jest.fn() };
+    gateway = { disconnectUser: jest.fn(), refreshUserRooms: jest.fn() };
     twoFactor = { assertSudo: jest.fn() };
     service = new AdminRolesService(prisma, twoFactor as any, gateway as any);
   });

@@ -98,7 +98,7 @@ export class AdminRolesService {
       const updated = await this.prisma.roleProfile.update({ where: { id }, data, select: profileSelect });
       // Permisos / pantalla de inicio nuevos: los sockets abiertos de sus usuarios se cierran para que
       // reconecten con las salas que les corresponden (la API ya lee el perfil de la BD en cada request)
-      if (permissions !== undefined || dto.homePath !== undefined) await this.disconnectProfileUsers(id);
+      if (permissions !== undefined || dto.homePath !== undefined) await this.refreshProfileUsers(id);
       return updated;
     } catch (error) {
       if (isCode(error, 'P2002')) throw new ConflictException(DUPLICATE);
@@ -122,9 +122,9 @@ export class AdminRolesService {
     return { ok: true };
   }
 
-  private async disconnectProfileUsers(profileId: string) {
+  private async refreshProfileUsers(profileId: string) {
     const users = await this.prisma.user.findMany({ where: { roleProfileId: profileId }, select: { id: true } });
-    for (const { id } of users) this.ordersGateway.disconnectUser(id, 'Tus permisos cambiaron: inicia sesión de nuevo');
+    await this.ordersGateway.refreshUserRooms(users.map((u) => u.id));
   }
 
   private assignedMessage(n: number) {

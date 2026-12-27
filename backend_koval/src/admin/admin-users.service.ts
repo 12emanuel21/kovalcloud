@@ -159,9 +159,12 @@ export class AdminUsersService {
       // Los efectos en sockets solo ocurren tras el éxito del update en BD
       if (dto.isActive === false) {
         this.ordersGateway.disconnectUser(target.id);
-      } else if (profileChanged) {
-        // Rol y permisos viven en el socket autenticado: se cierra para que reconecte con los nuevos
+      } else if (roleChanged) {
+        // El rol base cambió: se cierra la sesión para que reconecte con el nuevo
         this.ordersGateway.disconnectUser(target.id, 'Tu rol cambió: inicia sesión de nuevo');
+      } else if (profileChanged) {
+        // Mismo rol base, otro perfil: se recalculan permisos y salas sin cerrar la sesión
+        await this.ordersGateway.refreshUserRooms([target.id]);
       } else if (branchId !== undefined && finalRole === Role.KITCHEN) {
         this.ordersGateway.moveUserToBranch(target.id, branchId);
       }

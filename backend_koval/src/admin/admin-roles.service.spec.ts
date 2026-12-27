@@ -12,7 +12,7 @@ describe('AdminRolesService', () => {
   let service: AdminRolesService;
   const dto = { name: 'Mesero', homePath: '/caja', permissions: ['pos.use', 'pos.use', 'orders.view'] } as any;
 
-  let gateway: { disconnectUser: jest.Mock };
+  let gateway: { disconnectUser: jest.Mock; refreshUserRooms: jest.Mock };
 
   beforeEach(() => {
     prisma = {
@@ -26,7 +26,7 @@ describe('AdminRolesService', () => {
       },
       user: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]) },
     };
-    gateway = { disconnectUser: jest.fn() };
+    gateway = { disconnectUser: jest.fn(), refreshUserRooms: jest.fn() };
     twoFactor = { assertSudo: jest.fn() };
     service = new AdminRolesService(prisma, twoFactor as any, gateway as any);
   });
@@ -84,16 +84,16 @@ describe('AdminRolesService', () => {
       await expect(service.update('p1', { permissions: [] }, sudo)).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('cambiar permisos u homePath cierra los sockets de los usuarios del perfil; cambiar solo el nombre no', async () => {
+    it('cambiar permisos u homePath recalcula las salas de los usuarios del perfil sin cerrar sesión; solo el nombre no', async () => {
       prisma.roleProfile.findUnique.mockResolvedValue({ id: 'p1', slug: 'mesero', name: 'Mesero', isSystem: false });
       await service.update('p1', { name: 'Otro nombre' } as any, sudo);
-      expect(gateway.disconnectUser).not.toHaveBeenCalled();
+      expect(gateway.refreshUserRooms).not.toHaveBeenCalled();
       await service.update('p1', { permissions: ['pos.use'] } as any, sudo);
       expect(prisma.user.findMany).toHaveBeenCalledWith({ where: { roleProfileId: 'p1' }, select: { id: true } });
-      expect(gateway.disconnectUser.mock.calls.map((c) => c[0])).toEqual(['u1', 'u2']);
-      gateway.disconnectUser.mockClear();
+      expect(gateway.refreshUserRooms).toHaveBeenCalledWith(['u1', 'u2']);
       await service.update('p1', { homePath: '/caja' } as any, sudo);
-      expect(gateway.disconnectUser).toHaveBeenCalledTimes(2);
+      expect(gateway.refreshUserRooms).toHaveBeenCalledTimes(2);
+      expect(gateway.disconnectUser).not.toHaveBeenCalled();
     });
 
     it('edita nombre y permisos; slug y baseRole nunca llegan a la BD', async () => {

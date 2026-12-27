@@ -114,7 +114,7 @@ describe('AdminUsersService', () => {
 describe('AdminUsersService: perfiles (roleProfileId)', () => {
   const sudo = { user: { id: 'sa-1', isTwoFactorEnabled: false } } as any;
   let prisma: any;
-  let gateway: { disconnectUser: jest.Mock; moveUserToBranch: jest.Mock };
+  let gateway: { disconnectUser: jest.Mock; moveUserToBranch: jest.Mock; refreshUserRooms: jest.Mock };
   let service: AdminUsersService;
   const UUID = '11111111-1111-4111-8111-111111111111';
 
@@ -126,14 +126,15 @@ describe('AdminUsersService: perfiles (roleProfileId)', () => {
       },
       roleProfile: { findUnique: jest.fn().mockResolvedValue({ id: UUID, baseRole: 'KITCHEN' }) },
     };
-    gateway = { disconnectUser: jest.fn(), moveUserToBranch: jest.fn() };
+    gateway = { disconnectUser: jest.fn(), moveUserToBranch: jest.fn(), refreshUserRooms: jest.fn() };
     service = new AdminUsersService(prisma, gateway as any, { assertSudo: jest.fn() } as any);
   });
 
-  it('mismo baseRole: asigna el perfil y desconecta (cambian sus permisos y salas)', async () => {
+  it('mismo baseRole: asigna el perfil y recalcula salas sin cerrar sesión', async () => {
     await service.update('sa-1', 't', { roleProfileId: UUID } as any, sudo);
     expect(prisma.user.update.mock.calls[0][0].data).toMatchObject({ role: 'KITCHEN', roleProfileId: UUID });
-    expect(gateway.disconnectUser).toHaveBeenCalledWith('t', 'Tu rol cambió: inicia sesión de nuevo');
+    expect(gateway.refreshUserRooms).toHaveBeenCalledWith(['t']);
+    expect(gateway.disconnectUser).not.toHaveBeenCalled();
   });
 
   it('cambia el baseRole: desconecta al usuario', async () => {

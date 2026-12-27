@@ -13,13 +13,11 @@ import { JwtService } from '@nestjs/jwt';
 import { Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
-import type { TenantUser } from '../auth/tenant-access';
 import { redactOrderFinancials } from './order-visibility';
 import { isTokenRevoked } from '../auth/token-revocation';
 import { corsOrigin } from '../common/cors-origins';
 import { INCOMING_MESSAGE_EVENT, type IncomingMessageAlert } from '../chats/incoming-message-alert';
-import { effectivePermissions } from '../permissions/effective-permissions';
-import { resolveFeatures } from '../plans/plan-features';
+import { applyRooms, loadSocketUser, type SocketUser } from './socket-refresh';
 import {
   branchKitchenRoom,
   branchRoom,
@@ -33,8 +31,6 @@ import {
 } from './socket-rooms';
 
 export { branchKitchenRoom };
-
-type SocketUser = TenantUser & { id: string };
 
 // Mismos orígenes que la API REST (FRONTEND_URL, kobepos.com, www.kobepos.com...); la conexión exige JWT
 @WebSocketGateway({
@@ -73,27 +69,9 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!token) return null;
     try {
       const payload = await this.jwtService.verifyAsync<JwtPayload>(token);
-      const user = await this.prisma.user.findUnique({
-        where: { id: payload.sub },
-        select: {
-          id: true,
-          role: true,
-          restaurantId: true,
-          branchId: true,
-          isActive: true,
-          passwordChangedAt: true,
-          roleProfile: { select: { slug: true, permissions: true } },
-          restaurant: { select: { planTier: true, enabledFeatures: true } },
-        },
-      });
-      if (!user?.isActive || isTokenRevoked(payload.iat, user.passwordChangedAt)) return null;
-      // Permisos efectivos (perfil ∩ plan) al conectar: si cambian, el panel de admin cierra el socket para re-entrar
-      const permissions = effectivePermissions({
-        role: user.role,
-        roleProfile: user.roleProfile,
-        features: user.restaurant ? resolveFeatures(user.restaurant) : null,
-      });
-      return { id: user.id, role: user.role, restaurantId: user.restaurantId, branchId: user.branchId ?? null, permissions };
+      const loaded = await loadSocketUser(this.prisma, payload.sub);
+      if (!loaded || isTokenRevoked(payload.iat, loaded.passwordChangedAt)) return null;
+      return loaded.user;
     } catch {
       return null;
     }
@@ -156,18 +134,11 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!this.server) return;
     for (const client of this.server.sockets.sockets.values()) {
       const user = client.data.user as SocketUser | undefined;
-      if (user?.id !== userId || !user.restaurantId) continue;
-      const prefix = restaurantRoom(user.restaurantId);
-      const joined = [...client.rooms].filter((room) => room === prefix || room.startsWith(`${prefix}_`));
-      if (joined.length === 0) continue;
-      const updated: SocketUser = { ...user, branchId };
-      client.data.user = updated;
-      for (const room of joined) void client.leave(room);
-      for (const room of roomsFor(updated, user.restaurantId)) void client.join(room);
+      if (user?.id === userId && user.restaurantId) applyRooms(client, { ...user, branchId });
     }
   }
 
-  /** Cierra en el acto los WebSockets de un usuario (p. ej. al desactivar su acceso) */
+  /** Cierra en el acto los WebSockets de un usuario (desactivación, cambio de contraseña o de rol base) */
   disconnectUser(userId: string, reason = 'Tu acceso al sistema fue desactivado') {
     if (!this.server) return;
     for (const client of this.server.sockets.sockets.values()) {
@@ -177,12 +148,29 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
-  /** Cierra los WebSockets de todo el restaurante (p. ej. cambio de plan): al reconectar se recalculan las salas */
-  disconnectRestaurant(restaurantId: string, reason = 'Tu plan cambió; vuelve a conectarte') {
+  /** Cambió el perfil o los permisos de estos usuarios: se recalculan sus salas sin cerrar la sesión */
+  async refreshUserRooms(userIds: string[]) {
+    const ids = new Set(userIds);
+    await this.refreshWhere((user) => ids.has(user.id));
+  }
+
+  /** Cambió el plan del restaurante: se recalculan las salas de todos sus sockets sin cerrar la sesión */
+  async refreshRestaurantRooms(restaurantId: string) {
+    await this.refreshWhere((user) => user.restaurantId === restaurantId);
+  }
+
+  private async refreshWhere(match: (user: SocketUser) => boolean) {
     if (!this.server) return;
-    for (const client of this.server.sockets.sockets.values()) {
-      if ((client.data.user as SocketUser | undefined)?.restaurantId === restaurantId) {
-        this.reject(client, reason);
+    for (const client of [...this.server.sockets.sockets.values()]) {
+      const current = client.data.user as SocketUser | undefined;
+      if (!current || !match(current)) continue;
+      try {
+        const updated = (await loadSocketUser(this.prisma, current.id))?.user;
+        // Sin acceso (inactivo o sin orders.view/kds.view) cerrar la sesión es lo correcto
+        if (!updated || !canJoinOrders(updated)) this.reject(client, 'Tu acceso a los pedidos en tiempo real cambió');
+        else applyRooms(client, updated);
+      } catch (error) {
+        this.logger.warn(`No se pudieron recalcular las salas de ${client.id}: ${(error as Error).message}`);
       }
     }
   }
