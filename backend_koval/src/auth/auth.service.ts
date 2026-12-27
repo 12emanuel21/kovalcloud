@@ -17,11 +17,12 @@ import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
-import { Restaurant, Role, User } from '@prisma/client';
+import { Restaurant, Role, RoleProfile, User } from '@prisma/client';
 import type { JwtPayload } from './strategies/jwt.strategy';
 import { sanitizeRestaurant } from '../restaurants/sanitize-restaurant';
 import { SUDO_SCOPE, SUDO_TOKEN_TTL_SECONDS, sudoTokenSecret, type SudoTokenPayload } from './sudo';
 import { LoginAttempts } from './login-attempts';
+import { accessPayload } from '../permissions/access-payload';
 
 /** Respuestas del login con 2FA (401 + code): el frontend pide o vuelve a pedir el código */
 export const LOGIN_TWO_FACTOR_REQUIRED = 'TWO_FACTOR_REQUIRED';
@@ -51,11 +52,13 @@ export function isValidTotp(code: unknown, secret: string): boolean {
  * Elimina campos sensibles antes de devolver un usuario al cliente,
  * incluidas las credenciales de Meta de su restaurante si viene incluido.
  */
-export function sanitizeUser<T extends User & { restaurant?: Restaurant | null }>(user: T) {
-  const { password, twoFactorSecret, passwordChangedAt, restaurant, ...safeUser } = user;
+export function sanitizeUser<T extends User & { restaurant?: Restaurant | null; roleProfile?: RoleProfile | null }>(user: T) {
+  const { password, twoFactorSecret, passwordChangedAt, restaurant, roleProfile, ...safeUser } = user;
   return {
     ...safeUser,
     restaurant: restaurant ? sanitizeRestaurant(restaurant) : restaurant,
+    // Con el perfil cargado: permisos efectivos + resumen (sin el array crudo ni campos internos)
+    ...(roleProfile !== undefined && accessPayload({ role: user.role, roleProfile, restaurant })),
   };
 }
 
@@ -136,7 +139,7 @@ export class AuthService {
     // 1. Buscar usuario por correo incluyendo datos del restaurante
     const user = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
-      include: { restaurant: true },
+      include: { restaurant: true, roleProfile: true },
     });
 
     // 2. Validar contraseña con bcrypt.compare (con un hash de relleno si el correo no existe:
