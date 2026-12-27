@@ -18,6 +18,10 @@ export class ListAdminUsersQuery {
   @IsUUID()
   restaurantId?: string;
 
+  @IsOptional()
+  @IsUUID()
+  roleProfileId?: string;
+
   @Type(() => Number)
   @IsOptional()
   @IsInt()

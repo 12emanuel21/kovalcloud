@@ -41,6 +41,7 @@ export class AdminUsersService {
     const where: Prisma.UserWhereInput = {
       ...(query.role && { role: query.role }),
       ...(query.restaurantId && { restaurantId: query.restaurantId }),
+      ...(query.roleProfileId && { roleProfileId: query.roleProfileId }),
       ...(query.search && {
         OR: [
           contains('name'),

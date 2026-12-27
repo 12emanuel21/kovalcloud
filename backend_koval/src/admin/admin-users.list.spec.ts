@@ -39,6 +39,19 @@ describe('AdminUsersService.list y ListAdminUsersQuery', () => {
     expect(where).not.toHaveProperty('OR');
   });
 
+  it('roleProfileId llega al where y al count, combinado con role', async () => {
+    const PID = '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+    await service.list({ role: Role.KITCHEN, roleProfileId: PID });
+    const { where } = prisma.user.findMany.mock.calls[0][0];
+    expect(where).toEqual({ role: Role.KITCHEN, roleProfileId: PID });
+    expect(prisma.user.count.mock.calls[0][0].where).toEqual(where);
+  });
+
+  it('DTO rechaza roleProfileId no UUID', async () => {
+    const errs = await validate(plainToInstance(ListAdminUsersQuery, { roleProfileId: 'x' }));
+    expect(errs.some((e) => e.property === 'roleProfileId')).toBe(true);
+  });
+
   it('paginación: por defecto page 1 / limit 25; skip/take correctos', async () => {
     const res = await service.list({});
     let args = prisma.user.findMany.mock.calls[0][0];
