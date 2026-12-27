@@ -8,6 +8,7 @@ import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { SUDO_HEADER } from '../auth/sudo';
 import { AdminUsersService } from './admin-users.service';
 import { ListAdminUsersQuery } from './dto/list-admin-users.query';
+import { CreateAdminUserDto } from './dto/create-admin-user.dto';
 import { UpdateAdminUserDto } from './dto/update-admin-user.dto';
 import { ResetUserPasswordDto } from './dto/reset-user-password.dto';
 
@@ -23,6 +24,11 @@ export class AdminUsersController {
   @Get()
   list(@Query(pipe()) query: ListAdminUsersQuery) {
     return this.users.list(query);
+  }
+
+  @Post()
+  create(@CurrentUser() user: AuthenticatedUser, @Body(pipe()) dto: CreateAdminUserDto, @Headers(SUDO_HEADER) sudoToken?: string) {
+    return this.users.create(dto, { user, sudoToken });
   }
 
   @Patch(':id')

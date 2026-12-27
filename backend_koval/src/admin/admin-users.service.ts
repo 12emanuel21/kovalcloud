@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { OrdersGateway } from '../orders/orders.gateway';
 import { TwoFactorAuthService, type SudoCredentials } from '../auth/two-factor-auth.service';
 import type { ListAdminUsersQuery } from './dto/list-admin-users.query';
+import type { CreateAdminUserDto } from './dto/create-admin-user.dto';
 import type { UpdateAdminUserDto } from './dto/update-admin-user.dto';
 
 const BCRYPT_ROUNDS = 10;
@@ -60,6 +61,47 @@ export class AdminUsersService {
     return { items, total, page, limit };
   }
 
+  async create(dto: CreateAdminUserDto, sudo: SudoCredentials) {
+    if (sudo.user.isTwoFactorEnabled) await this.twoFactorAuth.assertSudo(sudo);
+    const restaurant = await this.prisma.restaurant.findUnique({ where: { id: dto.restaurantId }, select: { id: true } });
+    if (!restaurant) throw new NotFoundException('Restaurante no encontrado');
+    if (dto.branchId && dto.role !== Role.KITCHEN) {
+      throw new BadRequestException('Solo las cuentas de cocina pueden tener sede');
+    }
+    if (dto.branchId) await this.assertActiveBranch(dto.branchId, restaurant.id);
+    const taken = await this.prisma.user.findUnique({ where: { email: dto.email }, select: { id: true } });
+    if (taken) throw new ConflictException('El email ya está registrado por otro usuario');
+
+    try {
+      return await this.prisma.user.create({
+        data: {
+          name: dto.name,
+          email: dto.email,
+          password: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
+          role: dto.role as Role,
+          isActive: true,
+          restaurantId: restaurant.id,
+          ...(dto.branchId && { branchId: dto.branchId }),
+        },
+        select: adminUserSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('El email ya está registrado por otro usuario');
+      }
+      throw error;
+    }
+  }
+
+  /** La sede debe existir, estar activa y ser del restaurante indicado */
+  private async assertActiveBranch(branchId: string, restaurantId: string) {
+    const branch = await this.prisma.branch.findFirst({
+      where: { id: branchId, restaurantId, isActive: true },
+      select: { id: true },
+    });
+    if (!branch) throw new BadRequestException('La sede no existe, está inactiva o es de otro restaurante');
+  }
+
   async update(actorId: string, targetId: string, dto: UpdateAdminUserDto, sudo: SudoCredentials) {
     if (sudo.user.isTwoFactorEnabled) await this.twoFactorAuth.assertSudo(sudo);
     const target = await this.findTarget(targetId);
@@ -80,13 +122,7 @@ export class AdminUsersService {
     if (dto.branchId && (finalRole !== Role.KITCHEN || !target.restaurantId)) {
       throw new BadRequestException('Solo las cuentas de cocina pueden tener sede');
     }
-    if (dto.branchId) {
-      const branch = await this.prisma.branch.findFirst({
-        where: { id: dto.branchId, restaurantId: target.restaurantId!, isActive: true },
-        select: { id: true },
-      });
-      if (!branch) throw new BadRequestException('La sede no existe, está inactiva o es de otro restaurante');
-    }
+    if (dto.branchId) await this.assertActiveBranch(dto.branchId, target.restaurantId!);
     if (dto.email !== undefined && dto.email !== target.email) {
       const taken = await this.prisma.user.findFirst({ where: { email: dto.email, id: { not: target.id } }, select: { id: true } });
       if (taken) throw new ConflictException('El email ya está registrado por otro usuario');
