@@ -62,6 +62,14 @@ describe('OrdersGateway · refresco de salas sin cerrar sesión', () => {
     expect(client.disconnect).toHaveBeenCalledWith(true);
   });
 
+  it('error de BD al recargar: desconecta sin emitir unauthorized (falla cerrado)', async () => {
+    const { gateway, client } = build(null);
+    (gateway as any).prisma.user.findUnique.mockRejectedValue(new Error('db caída'));
+    await gateway.refreshRestaurantRooms('rest-1');
+    expect(client.disconnect).toHaveBeenCalledWith(true);
+    expect(client.emit).not.toHaveBeenCalledWith('unauthorized', expect.anything());
+  });
+
   it('disconnectUser sigue rechazando', () => {
     const { gateway, client } = build(dbUser());
     gateway.disconnectUser('u1');

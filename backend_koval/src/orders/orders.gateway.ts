@@ -170,7 +170,9 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (!updated || !canJoinOrders(updated)) this.reject(client, 'Tu acceso a los pedidos en tiempo real cambió');
         else applyRooms(client, updated);
       } catch (error) {
+        // Fallar cerrado: sin 'unauthorized' (no cierra la sesión), el cliente se reautentica al reconectar
         this.logger.warn(`No se pudieron recalcular las salas de ${client.id}: ${(error as Error).message}`);
+        client.disconnect(true);
       }
     }
   }
