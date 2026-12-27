@@ -42,6 +42,13 @@ describe('AdminRolesService', () => {
       });
     });
 
+    it('baseRole OWNER en perfil personalizado: 400 sin tocar la BD (temporal)', async () => {
+      const err = await service.create({ ...dto, baseRole: 'OWNER' }, sudo).catch((e) => e);
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(err.message).toContain('KITCHEN');
+      expect(prisma.roleProfile.create).not.toHaveBeenCalled();
+    });
+
     it('permisos fuera del catálogo: 400 que los lista', async () => {
       const err = await service.create({ ...dto, permissions: ['pos.use', 'x.y', 'z'] }, sudo).catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestException);

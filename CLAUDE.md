@@ -73,6 +73,16 @@ Reconstruye solo el servicio indicado (`--no-deps`), valida con `curl` y muestra
 Nunca hace `down`, ni toca volúmenes. Si avisa de migraciones pendientes, aplicarlas solo con
 permiso explícito (regla 2).
 
+**Backend con migraciones de Prisma (orden obligatorio, con permiso explícito):** `start.sh backend`
+levanta el código nuevo antes de migrar y `exec backend ...` corre en el contenedor viejo (sin la
+migración nueva), así que:
+
+1. Backup manual de la base.
+2. `docker compose -f docker-compose.prod.yml build backend`
+3. `docker compose -f docker-compose.prod.yml run --rm --no-deps backend npx prisma migrate deploy`
+   (imagen nueva; el backend viejo sigue atendiendo: las migraciones deben ser aditivas).
+4. `./start.sh backend`
+
 ## Estilo
 
 - Código y comentarios en español, como el resto del repo. Commits: `tipo(área): descripción`.

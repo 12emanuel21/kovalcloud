@@ -42,6 +42,11 @@ export class AdminRolesService {
   }
 
   async create(dto: CreateRoleProfileDto, sudo: SudoCredentials) {
+    // Temporal (hasta conectar PermissionsGuard a los controladores): los endpoints actuales se
+    // autorizan por rol y un perfil con base OWNER tendría acceso de dueño completo
+    if (dto.baseRole === 'OWNER') {
+      throw new BadRequestException('Por ahora los perfiles personalizados solo pueden usar el rol base Cocina (KITCHEN)');
+    }
     await this.assertSudo(sudo);
     const slug = dto.slug ?? slugify(dto.name);
     const permissions = normalizePermissions(dto.permissions);
