@@ -196,7 +196,7 @@ describe('Centro de Mando del SuperAdmin', () => {
         systemHealthEvent: { findMany: jest.fn().mockResolvedValue([]) },
         supportTicket: { count: jest.fn().mockResolvedValue(1) },
       };
-      const cc = await new SuperadminService(prisma).commandCenter(NOW);
+      const cc = await new SuperadminService(prisma, { disconnectRestaurant: jest.fn() } as never).commandCenter(NOW);
       expect(prisma.order.groupBy).toHaveBeenCalledTimes(3);
       expect(prisma.order.groupBy.mock.calls[0][0].where.status).toEqual({ not: 'CANCELLED' });
       expect(prisma.supportTicket.count).toHaveBeenCalledWith({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } });
@@ -219,7 +219,7 @@ describe('Centro de Mando del SuperAdmin', () => {
         },
         menuItem: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
       };
-      return { prisma, service: new SuperadminService(prisma) };
+      return { prisma, service: new SuperadminService(prisma, { disconnectRestaurant: jest.fn() } as never) };
     };
 
     it('cambiar a PLUS limpia los overrides; los módulos sueltos solo guardan la diferencia con el nivel', async () => {

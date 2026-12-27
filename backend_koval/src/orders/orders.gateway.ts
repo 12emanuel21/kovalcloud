@@ -177,6 +177,16 @@ export class OrdersGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  /** Cierra los WebSockets de todo el restaurante (p. ej. cambio de plan): al reconectar se recalculan las salas */
+  disconnectRestaurant(restaurantId: string, reason = 'Tu plan cambió; vuelve a conectarte') {
+    if (!this.server) return;
+    for (const client of this.server.sockets.sockets.values()) {
+      if ((client.data.user as SocketUser | undefined)?.restaurantId === restaurantId) {
+        this.reject(client, reason);
+      }
+    }
+  }
+
   /**
    * Emite a la sala completa del restaurante y, sin importes, a la sala de cocina general. Si el
    * pedido tiene sede, también (sin importes) a la cocina de esa sede.

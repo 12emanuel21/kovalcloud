@@ -129,14 +129,15 @@ export class OrdersController {
   }
 
   @UseGuards(JwtAuthGuard)
-  @RequirePermissions('orders.manage')
+  // Editar el pedido (ítems, importes): solo Caja/Administrador (orders.manage + pos.use); Cocina no
+  @RequirePermissions('orders.manage', 'pos.use')
   @Patch(':id')
-  update(
+  async update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() updateOrderDto: UpdateOrderDto,
   ) {
-    return this.ordersService.update(id, updateOrderDto, user);
+    return orderViewFor(user, await this.ordersService.update(id, updateOrderDto, user));
   }
 
   @UseGuards(JwtAuthGuard)
@@ -177,13 +178,13 @@ export class OrdersController {
     return orderViewFor(user, await this.ordersService.archive(id, user));
   }
 
-  // Pago validado por el local (comprobante de Nequi, transferencia...): exige orders.manage
+  // Pago validado por el local (comprobante de Nequi, transferencia...): exige orders.manage + pos.use (Caja, no Cocina)
   @UseGuards(JwtAuthGuard)
-  @RequirePermissions('orders.manage')
+  @RequirePermissions('orders.manage', 'pos.use')
   @Post(':id/confirm-payment')
   @HttpCode(HttpStatus.OK)
-  confirmPayment(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.ordersService.confirmManualPayment(id, user);
+  async confirmPayment(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return orderViewFor(user, await this.ordersService.confirmManualPayment(id, user));
   }
 
   @UseGuards(JwtAuthGuard)

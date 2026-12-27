@@ -7,6 +7,7 @@ import { localDateOf, localDateTime } from '../reservations/reservation-engine';
 import { fetchBaileysSessions, pingDatabase, pingRedis } from '../health/infra-ping';
 import { PLAN_DEFAULTS, resolveFeatures, resolvePlanTier, sanitizeFeatureOverrides, type FeatureMap } from '../plans/plan-features';
 import { GEMINI_RECENT_HOURS, buildCommandCenter } from './command-center';
+import { OrdersGateway } from '../orders/orders.gateway';
 import type { UpdatePlanDto } from './dto/update-plan.dto';
 
 const NOT_CANCELLED = { status: { not: 'CANCELLED' as const } };
@@ -14,7 +15,10 @@ const NOT_CANCELLED = { status: { not: 'CANCELLED' as const } };
 /** Centro de Mando del SuperAdmin: todo en una sola respuesta (consultas agrupadas en paralelo) */
 @Injectable()
 export class SuperadminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly gateway: OrdersGateway,
+  ) {}
 
   async commandCenter(now = new Date()) {
     const todayStart = businessDayStart(now);
@@ -108,6 +112,8 @@ export class SuperadminService {
       select: { id: true, planTier: true, enabledFeatures: true },
     });
     const features = resolveFeatures(updated);
+    // Las salas del socket dependen del plan: se cierran las conexiones para que reentren recalculadas
+    this.gateway.disconnectRestaurant(restaurantId);
     let stockItemsReleased = 0;
     if (before.stockTracking && !features.stockTracking) {
       ({ count: stockItemsReleased } = await this.prisma.menuItem.updateMany({ where: { restaurantId, trackStock: true }, data: { trackStock: false } }));
