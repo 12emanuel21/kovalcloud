@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
-import { API_URL, authHeaders } from '@/lib/admin/api';
 import ModalShell from './ModalShell';
+import { useRestaurantBranches } from './useRestaurantBranches';
 import { ROLE_LABELS, inputClass, type AdminUser, type AdminUserRole, type UserUpdate } from './types';
 
 interface Props {
@@ -14,24 +13,15 @@ interface Props {
   onClose: () => void;
 }
 
-interface BranchOption {
-  id: string;
-  name: string;
-  isActive: boolean;
-}
-
 const labelClass = 'mb-1.5 block text-xs font-semibold text-zinc-300';
 
 /** Editar usuario (PATCH /admin/users/:id): envía solo los campos que cambiaron */
 export default function EditUserModal({ user, isSelf, onSubmit, onClose }: Props) {
-  const { token } = useAuth();
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
   const [role, setRole] = useState<AdminUserRole>(user.role);
   const [branchId, setBranchId] = useState(user.branch?.id ?? '');
   const [isActive, setIsActive] = useState(user.isActive);
-  const [branches, setBranches] = useState<BranchOption[] | null>(null);
-  const [branchesFailed, setBranchesFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,16 +30,8 @@ export default function EditUserModal({ user, isSelf, onSubmit, onClose }: Props
   const restaurantId = user.restaurant?.id;
   const showBranch = role === 'KITCHEN' && !!restaurantId;
 
-  // Sedes del restaurante del usuario (GET /restaurants/:id/branches, permitido al SUPERADMIN)
-  useEffect(() => {
-    if (!showBranch || branches || branchesFailed || !token) return;
-    const ctrl = new AbortController();
-    fetch(`${API_URL}/restaurants/${restaurantId}/branches`, { headers: authHeaders(token), signal: ctrl.signal })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('branches'))))
-      .then((rows: BranchOption[]) => setBranches(rows))
-      .catch(() => !ctrl.signal.aborted && setBranchesFailed(true));
-    return () => ctrl.abort();
-  }, [showBranch, branches, branchesFailed, token, restaurantId]);
+  // Sedes del restaurante del usuario (incluye inactivas para mostrar la asignada)
+  const { branches, failed: branchesFailed } = useRestaurantBranches(restaurantId, showBranch, true);
 
   const changes: UserUpdate = {};
   if (name.trim() !== user.name) changes.name = name.trim();

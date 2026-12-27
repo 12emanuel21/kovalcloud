@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useSudoMode } from '@/context/SudoContext';
 import { API_URL, apiErrorMessage, authHeaders } from '@/lib/admin/api';
-import { PAGE_SIZE, type AdminUser, type AdminUserRole, type AdminUsersPage, type UserUpdate } from './types';
+import { PAGE_SIZE, type AdminUser, type AdminUserRole, type AdminUsersPage, type UserCreate, type UserUpdate } from './types';
 
 export interface RestaurantOption {
   id: string;
@@ -115,6 +115,17 @@ export function useAdminUsers() {
     [send],
   );
 
+  const createUser = useCallback(
+    async (payload: UserCreate) => {
+      const res = await send('/admin/users', 'POST', payload, 'No se pudo crear el usuario');
+      const created: AdminUser = await res.json();
+      setPage(1);
+      setReloadKey((k) => k + 1);
+      return created;
+    },
+    [send],
+  );
+
   const resetPassword = useCallback(
     async (id: string, password: string) => {
       await send(`/admin/users/${id}/reset-password`, 'POST', { password }, 'No se pudo restablecer la clave');
@@ -128,6 +139,6 @@ export function useAdminUsers() {
     meId: me?.id ?? null,
     items, total, page, setPage, loading, error, setError, notice, setNotice, reload,
     searchInput, setSearchInput, role, setRole, restaurantId, setRestaurantId, restaurants,
-    clearFilters, hasFilters, updateUser, resetPassword,
+    clearFilters, hasFilters, createUser, updateUser, resetPassword,
   };
 }

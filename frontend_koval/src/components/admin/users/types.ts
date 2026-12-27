@@ -26,6 +26,16 @@ export interface UserUpdate {
   isActive?: boolean;
 }
 
+/** Cuerpo de POST /admin/users (el restaurantId lo elige el SuperAdmin; el backend valida) */
+export interface UserCreate {
+  name: string;
+  email: string;
+  password: string;
+  role: 'OWNER' | 'KITCHEN';
+  restaurantId: string;
+  branchId?: string;
+}
+
 export interface AdminUsersPage {
   items: AdminUser[];
   total: number;
